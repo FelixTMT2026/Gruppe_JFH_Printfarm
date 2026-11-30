@@ -3,14 +3,23 @@
 Offline-Desktop-Anwendung (C++ / Qt Widgets) zum Monitoring einer 3D-Druckerfarm.
 Umgesetzt nach der Aufgabenstellung „Programmentwurf C++ und Qt, Thema 1: PrintFarm".
 
-## Anmeldung (Testzugänge)
+## Anmeldung (Accounts)
 
-Rollen: `bediener` / `technik` / `admin` mit Standardpasswörtern
-`bediener123` / `technik123` / `admin123` (siehe `src/auth.cpp` und
-`Dokumentation/Testzugänge.md`; überschreibbar per Umgebungsvariable
-`PRINTFARM_PW_BEDIENER` / `PRINTFARM_PW_TECHNIK` / `PRINTFARM_PW_ADMIN`).
-Der Benutzername ist frei wählbar. Nur `technik` und `admin` dürfen
-Reglerparameter ändern, nur `admin` Stammdaten wie Status und Standort.
+Beim Start erscheint immer zuerst der Login-Dialog; erst nach erfolgreicher
+Anmeldung oeffnet sich das Hauptfenster (Abbruch beendet die App).
+
+- Accounts liegen gehasht in `accounts.json` neben der Anwendung:
+  PBKDF2-HMAC-SHA256 (100.000 Iterationen, zufaelliger 16-Byte-Salt),
+  constant-time Vergleich, Datei nur fuer den Owner lesbar. Passwoerter liegen
+  nie im Klartext vor.
+- Erster Account (Bootstrap, wenn noch keiner existiert) wird automatisch admin.
+  Weitere Accounts darf nur ein angemeldeter admin anlegen (Menue Anmeldung ->
+  Account erstellen... oder Button im Login-Dialog).
+- Rollen: `operator` / `engineer` / `admin`. Nur `engineer`/`admin` duerfen
+  PID-Parameter aendern, nur `admin` Stammdaten (Status/Standort).
+- Legacy-Bootstrap ohne accounts.json: Rollen-Passwoerter `bediener123` /
+  `technik123` / `admin123` (siehe `Dokumentation/Testzugänge.md`), ueberschreibbar
+  per Umgebungsvariable `PRINTFARM_PW_BEDIENER` / `PRINTFARM_PW_TECHNIK` / `PRINTFARM_PW_ADMIN`.
 
 ## Voraussetzungen / Entwicklungsumgebung
 
@@ -80,7 +89,8 @@ Datenstruktur (im Datenordner):
   Heizungsausfall, verrauschter Fühler, unpassende Betttemperatur) mit dokumentierten Schwellen
 - Auftragsplanung (Greedy/SJF nach Soll-Dauer, freie Zeit ab letzter Belegung/Wartung)
   für ausstehende Aufträge inkl. Gantt-Darstellung (nur admin)
-- Light-/Darkmode zur Laufzeit umschaltbar, Deutsch/Englisch umschaltbar (vollständig übersetzt)
+- Light-/Darkmode zur Laufzeit umschaltbar, Deutsch/Englisch umschaltbar (vollständig übersetzt)
+- Minimalistisches UI mit abgerundeten Ecken (8 px); Farben inspiriert von GitHub Light (#F6F8FA / Akzent #0969DA) bzw. GitHub Dark (#0D1117 / Akzent #58A6FF), siehe `src/theme.h`
 - SQLite-Import **und** -Export (Qt SQL, Menü Datei) neben CSV-Import/-Export; Duplikate
   werden geloggt (letzter Eintrag gewinnt, konsistent zur Map)
 - Eigene Erweiterungen:

@@ -2,8 +2,10 @@
 #pragma once
 
 #include "datatypes.h"
+#include <QCoreApplication>
 
 class ControlQualityCalculator {
+    Q_DECLARE_TR_FUNCTIONS(ControlQualityCalculator)
 public:
 
     static ControlQuality computeValues(const QVector<Sample> &heatUp,

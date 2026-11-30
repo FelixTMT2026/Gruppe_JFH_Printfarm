@@ -1,6 +1,18 @@
 # Testzugänge
 
-Für die Abgabe und zum Testen gelten folgende Standardpasswörter.
+Beim Start erscheint immer der Login-Dialog (erst danach das Hauptfenster).
+
+## Accounts (empfohlen)
+
+- Accounts werden in `accounts.json` neben der Anwendung gespeichert
+  (PBKDF2-HMAC-SHA256, 100.000 Iterationen, zufälliger Salt, kein Klartext).
+- **Erster Account:** Solange noch kein Account existiert, kann im Login-Dialog
+  über „Account erstellen..." der erste Account angelegt werden — er wird
+  automatisch **admin**.
+- **Weitere Accounts:** nur als angemeldeter admin (Menü Anmeldung →
+  „Account erstellen..."). Passwort min. 8 Zeichen, Benutzername eindeutig.
+
+## Legacy-Bootstrap (nur ohne accounts.json)
 
 | Rolle | Passwort |
 | --- | --- |
@@ -8,4 +20,5 @@ Für die Abgabe und zum Testen gelten folgende Standardpasswörter.
 | Technik | technik123 |
 | Admin | admin123 |
 
-Beim Login wird die Rolle ausgewählt. Der Benutzername ist frei wählbar. Die Passwörter können per Umgebungsvariable (`PRINTFARM_PW_BEDIENER`, `PRINTFARM_PW_TECHNIK`, `PRINTFARM_PW_ADMIN`) überschrieben werden.
+Überschreibbar per Umgebungsvariable `PRINTFARM_PW_BEDIENER`,
+`PRINTFARM_PW_TECHNIK`, `PRINTFARM_PW_ADMIN`.

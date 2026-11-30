@@ -101,7 +101,7 @@ ControlQuality ControlQualityCalculator::computeValues(const QVector<Sample> &he
     const double t0 = ist.first();
     const double sprung = targetC - t0;
     if (sprung <= 0) {
-        r.note = QStringLiteral("Solltemperatur nicht über Starttemperatur");
+        r.note = tr("Solltemperatur nicht über Starttemperatur");
         return r;
     }
     r.available = true;
@@ -112,7 +112,7 @@ ControlQuality ControlQualityCalculator::computeValues(const QVector<Sample> &he
     r.settled = ta >= 0;
     r.settlingTimeS = ta;
     if (!r.settled)
-        r.note = QStringLiteral("Nicht ausgeregelt (nie dauerhaft im ±2-K-Band)");
+        r.note = tr("Nicht ausgeregelt (nie dauerhaft im ±2-K-Band)");
     deviationDuringPrint(printPhase, targetC, r.meanDeviationK, r.maxDeviationK);
     return r;
 }

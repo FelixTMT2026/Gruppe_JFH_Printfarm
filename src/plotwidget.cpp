@@ -21,14 +21,6 @@ PlotWidget::PlotWidget(QWidget *parent) : QChartView(new QChart(), parent)
     setDarkMode(qApp->palette().color(QPalette::Window).lightness() < 128);
     setRenderHint(QPainter::Antialiasing);
 
-    m_adaptiveBox = new QCheckBox(tr("Adaptiv"), this);
-    m_adaptiveBox->setChecked(false);
-    m_adaptiveBox->setToolTip(tr("Adaptive X-Achsen-Skalierung umschalten"));
-    connect(m_adaptiveBox, &QCheckBox::toggled, this, [this](bool on) {
-        m_adaptive = on;
-        drawChart();
-    });
-
     connect(chart(), &QChart::plotAreaChanged, this, [this](const QRectF &) { adjustAxes(); });
 }
 
@@ -49,31 +41,6 @@ void PlotWidget::adjustAxes()
 void PlotWidget::setDarkMode(bool dark)
 {
     chart()->setTheme(dark ? QChart::ChartThemeDark : QChart::ChartThemeLight);
-}
-
-// Optionale nicht-lineare Zeitachse: Bereiche mit starker Aenderung werden
-// gestreckt. Standard bleibt linear; alle Punkte bleiben erhalten.
-QVector<double> PlotWidget::adaptiveTimeScale(const QVector<QPointF> &pts, bool adaptive)
-{
-    const int n = pts.size();
-    QVector<double> dispX(n);
-    if (!adaptive || n <= 2) {
-        for (int i = 0; i < n; ++i)
-            dispX[i] = pts[i].x();
-        return dispX;
-    }
-    QVector<double> imp(n, 1e-3);
-    double maxImp = 1e-9;
-    for (int i = 1; i < n; ++i) {
-        imp[i] = qAbs(pts[i].y() - pts[i - 1].y()) + 1e-3;
-        maxImp = qMax(maxImp, imp[i]);
-    }
-    dispX[0] = pts[0].x();
-    for (int i = 1; i < n; ++i) {
-        const double dx = pts[i].x() - pts[i - 1].x();
-        dispX[i] = dispX[i - 1] + dx * (1.0 + 9.0 * imp[i] / maxImp);
-    }
-    return dispX;
 }
 
 void PlotWidget::clear()
@@ -124,8 +91,6 @@ void PlotWidget::drawChart()
     if (!m_rawData)
         return;
 
-    const QVector<double> dispX = adaptiveTimeScale(m_nozzlePts, m_adaptive);
-
     auto mk = [](const QString &name, const QColor &c) {
         auto *s = new QLineSeries();
         s->setName(name);
@@ -134,26 +99,15 @@ void PlotWidget::drawChart()
     };
     auto *nozzleSeries = mk(tr("Düsentemperatur"), QColor(214, 69, 49));
     auto *bedSeries = mk(tr("Betttemperatur"), QColor(41, 128, 185));
-    for (int i = 0; i < m_nozzlePts.size(); ++i)
-        nozzleSeries->append(dispX[i], m_nozzlePts[i].y());
-    for (int i = 0; i < m_bedPts.size(); ++i)
-        bedSeries->append(dispX[i], m_bedPts[i].y());
+    for (const auto &pt : m_nozzlePts)
+        nozzleSeries->append(pt);
+    for (const auto &pt : m_bedPts)
+        bedSeries->append(pt);
 
     for (const auto &ev : m_events) {
-        double xd = ev.first;
-        if (m_adaptive && !m_nozzlePts.isEmpty()) {
-            for (int i = 1; i < m_nozzlePts.size(); ++i) {
-                if (m_nozzlePts[i].x() >= ev.first) {
-                    const double f = (ev.first - m_nozzlePts[i - 1].x()) /
-                                     qMax(1e-9, m_nozzlePts[i].x() - m_nozzlePts[i - 1].x());
-                    xd = dispX[i - 1] + f * (dispX[i] - dispX[i - 1]);
-                    break;
-                }
-            }
-        }
         auto *s = mk(ev.second, Qt::gray);
-        s->append(xd, 0);
-        s->append(xd, m_maxTemp);
+        s->append(ev.first, 0);
+        s->append(ev.first, m_maxTemp);
         s->setPen(QPen(Qt::gray, 0, Qt::DashLine));
         chart()->addSeries(s);
     }
@@ -164,16 +118,14 @@ void PlotWidget::drawChart()
     for (auto *a : oldAxes) { chart()->removeAxis(a); delete a; }
     auto *cat = new QCategoryAxis();
     cat->setTitleText(tr("Zeit [min]"));
-    const double xMin = dispX.first(), xMax = qMax(dispX.last(), dispX.first() + 1e-9);
+    const double xMin = m_nozzlePts.first().x();
+    const double xMax = qMax(m_nozzlePts.last().x(), xMin + 1e-9);
     cat->setRange(xMin, xMax);
     const int ticks = 6;
     m_xLabels.clear();
     for (int t = 0; t <= ticks; ++t) {
-        const double pos = xMin + (xMax - xMin) * t / ticks;
-        double realMin = m_nozzlePts.last().x();
-        for (int i = 0; i < dispX.size(); ++i)
-            if (dispX[i] >= pos) { realMin = m_nozzlePts[i].x(); break; }
-        const QString label = QString::number(qRound64(realMin));
+        const double pos = xMin + (xMax - xMin) * t / ticks;   // lineare Zeitachse
+        const QString label = QString::number(qRound64(pos));
         m_xLabels.append({label, pos});
         cat->append(label, pos);
     }
@@ -225,8 +177,6 @@ void PlotWidget::showComparison(const QList<QPair<QString, QVector<Sample>>> &cu
 void PlotWidget::resizeEvent(QResizeEvent *e)
 {
     QChartView::resizeEvent(e);
-    if (m_adaptiveBox)
-        m_adaptiveBox->move(width() - m_adaptiveBox->width() - 8, 8);
     if (m_rawData)
         drawChart();
 }

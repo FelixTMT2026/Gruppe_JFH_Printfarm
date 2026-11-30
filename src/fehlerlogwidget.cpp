@@ -5,8 +5,6 @@
 #include <QHBoxLayout>
 #include <QComboBox>
 #include <QPushButton>
-#include <QTableView>
-#include <QHeaderView>
 
 ErrorLogWidget::ErrorLogWidget(DataStore *store, QWidget *parent)
     : QWidget(parent), m_store(store)
@@ -28,11 +26,10 @@ ErrorLogWidget::ErrorLogWidget(DataStore *store, QWidget *parent)
     layout->addLayout(filter);
 
     m_model = new LogModel(store, this);
-    auto *view = new QTableView(this);
-    view->setAlternatingRowColors(true);
+    auto *panel = new RoundedPanel(this);
+    auto *view = panel->createView();
     view->setModel(m_model);
-    view->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    layout->addWidget(view);
+    layout->addWidget(panel);
 
     connect(m_categoryFilter, &QComboBox::currentIndexChanged, this, [this]() {
         m_model->setCategoryFilter(m_categoryFilter->currentData().toInt());
@@ -42,4 +39,18 @@ ErrorLogWidget::ErrorLogWidget(DataStore *store, QWidget *parent)
     });
     connect(store, &DataStore::logChanged, m_model, &LogModel::refresh);
     connect(store, &DataStore::dataLoaded, m_model, &LogModel::refresh);
+    retranslateUi();
+}
+
+void ErrorLogWidget::retranslateUi()
+{
+    m_categoryFilter->setItemText(0, tr("Alle Kategorien"));
+    m_categoryFilter->setItemText(1, tr("Importfehler"));
+    m_categoryFilter->setItemText(2, tr("Validierungsfehler"));
+    m_categoryFilter->setItemText(3, tr("Dateifehler"));
+    m_categoryFilter->setItemText(4, tr("Protokollfehler"));
+    m_categoryFilter->setItemText(5, tr("System"));
+    m_resetBtn->setText(tr("Filter zurücksetzen"));
+    m_resetBtn->setToolTip(tr("Kategorie-Filter auf „Alle Kategorien“ zurücksetzen"));
+    m_model->retranslate();
 }

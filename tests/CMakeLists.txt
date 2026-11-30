@@ -12,7 +12,7 @@ set(APP_SOURCES
 qt_add_executable(tst_printfarm
     tst_printfarm.cpp ${APP_SOURCES} ${CMAKE_SOURCE_DIR}/src/tablemodels.cpp)
 target_include_directories(tst_printfarm PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(tst_printfarm PRIVATE Qt6::Core Qt6::Gui Qt6::Sql Qt6::Test)
+target_link_libraries(tst_printfarm PRIVATE Qt6::Core Qt6::Gui Qt6::Sql Qt6::Test Qt6::Widgets)
 add_test(NAME printfarm COMMAND tst_printfarm)
 
 # Qt-Plugin-Pfad für headless-QA (offscreen) unter ctest auflösen
@@ -24,6 +24,7 @@ qt_add_executable(tst_gui
     tst_gui.cpp
     ${APP_SOURCES}
     ${CMAKE_SOURCE_DIR}/src/plotwidget.cpp
+    ${CMAKE_SOURCE_DIR}/src/icons.qrc
     ${CMAKE_SOURCE_DIR}/src/ganttwidget.cpp
     ${CMAKE_SOURCE_DIR}/src/tablemodels.cpp
     ${CMAKE_SOURCE_DIR}/src/dialogs.cpp

@@ -10,6 +10,7 @@ class PrinterWidget : public QWidget {
     Q_OBJECT
 public:
     explicit PrinterWidget(DataStore *store, ProtocolLoader *loader, QWidget *parent = nullptr);
+    void retranslateUi();
     PrinterModel *model() const { return m_model; }
 
     static Printer applyRoleRestrictions(const Printer &original, const Printer &edited);

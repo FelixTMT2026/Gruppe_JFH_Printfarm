@@ -44,6 +44,10 @@ public:
 
     double meanWeeklyConsumptionKg(const QString &materialId) const;
 
+    // Stunden seit der letzten Wartung (Kalenderstunden bis zum neuesten
+    // Datenstand = letztes Auftragsende); -1 = nie gewartet
+    double hoursSinceLastMaintenance(const QString &printerId) const;
+
 signals:
     void logChanged();
     void dataLoaded();

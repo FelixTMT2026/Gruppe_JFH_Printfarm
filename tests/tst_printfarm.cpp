@@ -22,6 +22,7 @@ private slots:
     void deviationWithPause();
     void protocolLazyLoading();
     void rechte();
+    void accountStoreUndPbkdf2();
     void planningGreedy();
     void costCalculation();
     void pidSimulation();
@@ -64,6 +65,7 @@ private slots:
     void sqliteImportMasterDataRoundtrip();
     void sqliteExportDuplicates();
     void planningFreeAfterLastJob();
+    void planningBusyPrinterAndRunningJob();
     void errorDetectionHeaterFailed();
     void errorDetectionBedTempFormat();
 
@@ -811,8 +813,8 @@ void TestPrintFarm::weeklyConsumptionPerMaterial()
 static double ussMedian(const PidSim::Result &res, double anteil = 0.3)
 {
     const int n = res.outputPercent.size();
-    const int von = int(n * (1.0 - anteil));
-    QVector<double> tail = res.outputPercent.mid(von);
+    const int from = int(n * (1.0 - anteil));
+    QVector<double> tail = res.outputPercent.mid(from);
     std::sort(tail.begin(), tail.end());
     return tail.isEmpty() ? -1.0 : tail[tail.size() / 2];
 }
@@ -1131,8 +1133,8 @@ void TestPrintFarm::planningFreeAfterLastJob()
     const auto res = Planning::assignJobsGreedy(pending, store.printer(), store, startTime);
     QCOMPARE(res.size(), 1);
 
-    QCOMPARE(res[0].von, QDateTime(QDate(2026, 1, 7), QTime(1, 0)));
-    QCOMPARE(res[0].bis, res[0].von.addSecs(3600));
+    QCOMPARE(res[0].from, QDateTime(QDate(2026, 1, 7), QTime(1, 0)));
+    QCOMPARE(res[0].to, res[0].from.addSecs(3600));
 }
 
 void TestPrintFarm::errorDetectionHeaterFailed()
@@ -1406,3 +1408,102 @@ void TestPrintFarm::sqliteImportWithoutRequiredTables()
 
 QTEST_GUILESS_MAIN(TestPrintFarm)
 #include "tst_printfarm.moc"
+
+void TestPrintFarm::accountStoreUndPbkdf2()
+{
+    // PBKDF2-HMAC-SHA256 Referenzvektor (RFC 7914 / draft-josefsson-scrypt Testvektoren, c=1)
+    const QByteArray v = Auth::pbkdf2Sha256(QByteArrayLiteral("password"), QByteArrayLiteral("salt"), 1, 32);
+    QCOMPARE(QString::fromLatin1(v.toHex()),
+             QStringLiteral("120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"));
+
+    // Account-Store in Temp-Datei
+    const QString pfad = QDir::tempPath() + "/pf_accounts_test.json";
+    QFile::remove(pfad);
+    Auth::setAccountFilePath(pfad);
+    Auth::logout();
+    QVERIFY(Auth::accounts().isEmpty());
+
+    // erster Account wird admin, auch wenn operator gewuenscht
+    QString err;
+    QVERIFY(Auth::createAccount(QStringLiteral("chef"), QStringLiteral("geheim123"), Auth::Operator, &err));
+    QCOMPARE(Auth::accounts().size(), 1);
+    QCOMPARE(Auth::accounts().first().role, Auth::Admin);
+    QVERIFY(!Auth::accounts().first().hashHex.contains(QStringLiteral("geheim123")));  // kein Klartext
+
+    // Login gegen Store
+    QVERIFY(Auth::loginWithAccount(QStringLiteral("chef"), QStringLiteral("geheim123")));
+    QCOMPARE(Auth::role(), Auth::Admin);
+    QCOMPARE(Auth::userName(), QStringLiteral("chef"));
+    Auth::logout();
+    QVERIFY(!Auth::loginWithAccount(QStringLiteral("chef"), QStringLiteral("falsch123")));
+    QVERIFY(!Auth::loginWithAccount(QStringLiteral("unbekannt"), QStringLiteral("geheim123")));
+
+    // Duplikat + zu kurzes Passwort werden abgelehnt
+    QVERIFY(!Auth::createAccount(QStringLiteral("chef"), QStringLiteral("anderes1"), Auth::Admin, &err));
+    QVERIFY(!Auth::createAccount(QStringLiteral("neu"), QStringLiteral("kurz"), Auth::Operator, &err));
+
+    // als admin weiterer Account mit Rolle technik
+    QVERIFY(Auth::loginWithAccount(QStringLiteral("chef"), QStringLiteral("geheim123")));
+    QVERIFY(Auth::createAccount(QStringLiteral("tech"), QStringLiteral("technik456"), Auth::Engineer, &err));
+    Auth::logout();
+    QVERIFY(Auth::loginWithAccount(QStringLiteral("tech"), QStringLiteral("technik456")));
+    QCOMPARE(Auth::role(), Auth::Engineer);
+    QVERIFY(!Auth::mayEditMasterData());
+    QVERIFY(Auth::mayEditPid());
+    Auth::logout();
+
+    // Legacy-Login bleibt kompatibel
+    QVERIFY(Auth::passwordOk(Auth::Admin, QStringLiteral("admin123")));
+    QVERIFY(!Auth::passwordOk(Auth::Admin, QStringLiteral("admin124")));
+
+    Auth::setAccountFilePath(QString());
+    QFile::remove(pfad);
+}
+
+void TestPrintFarm::planningBusyPrinterAndRunningJob()
+{
+    // D001 druckt gerade (laufender Job ohne Ende -> blockiert bis start+240min),
+    // D002 ist bereit, D003 ist in Wartung. Ausstehender Job darf nur auf D002 landen.
+    const QString dir = QDir::tempPath() + "/pf_planung_busy";
+    QDir().mkpath(dir);
+    CsvIo::writeCsv(dir + "/modelle.csv", {
+        {"modell_id","hersteller","bezeichnung","kinematik","bauraum_x_mm","bauraum_y_mm",
+         "bauraum_z_mm","max_duesentemp_c","max_betttemp_c","heizleistung_duese_w","heizleistung_bett_w"},
+        {"MD01","T","T-100","kartesisch","100","100","100","260","100","40","100"},
+    });
+    CsvIo::writeCsv(dir + "/materialien.csv", {
+        {"material_id","bezeichnung","duesentemp_c","betttemp_c","dichte_g_cm3","preis_eur_kg","luefter_prozent"},
+        {"MAT01","PLA","210","60","1.24","20.0","100"},
+    });
+    CsvIo::writeCsv(dir + "/drucker.csv", {
+        {"drucker_id","modell_id","standort","inbetriebnahme","betriebsstunden","duese_mm",
+         "firmware","pid_kp","pid_ki","pid_kd","status"},
+        {"D001","MD01","A","2024-01-01","100","0.4","1.0","5","0.1","2","druckt"},
+        {"D002","MD01","B","2024-01-01","100","0.4","1.0","5","0.1","2","bereit"},
+        {"D003","MD01","C","2024-01-01","100","0.4","1.0","5","0.1","2","wartung"},
+    });
+    CsvIo::writeCsv(dir + "/auftraege.csv", {
+        {"auftrag_id","drucker_id","material_id","bauteil","start","ende","dauer_soll_min",
+         "filament_soll_g","ergebnis","fehlercode","bemerkung"},
+        {"JRUN","D001","MAT01","laeuft","2026-01-05 07:00:00","","240","30","ausstehend","",""},
+        {"JNEW","D002","MAT01","neu","","","60","10","ausstehend","",""},
+    });
+    DataStore store;
+    QVERIFY(store.loadFromFolder(dir));
+    QList<Job> pending;
+    for (const auto &a : store.auftraege())
+        if (a.jobId == QLatin1String("JNEW")) pending.append(a);
+    const QDateTime startTime(QDate(2026, 1, 5), QTime(8, 0));
+    const auto res = Planning::assignJobsGreedy(pending, store.printer(), store, startTime);
+    QCOMPARE(res.size(), 1);
+    QCOMPARE(res.first().printerId, QStringLiteral("D002"));   // D001 busy, D003 Wartung
+    QCOMPARE(res.first().from, startTime);
+
+    // laufender Job ohne Ende blockiert D001 bis 07:00 + 240 min = 11:00
+    QList<Job> pending2;
+    Job j2; j2.jobId = "JX"; j2.printerId = "D001"; j2.materialId = "MAT01"; j2.plannedMinutes = 30;
+    pending2.append(j2);
+    // nur D001 ist druckt/bereit? D002 auch bereit -> fruehestes Ende gewinnt: D002 ab 08:00
+    const auto res2 = Planning::assignJobsGreedy(pending2, store.printer(), store, startTime);
+    QCOMPARE(res2.first().printerId, QStringLiteral("D002"));
+}

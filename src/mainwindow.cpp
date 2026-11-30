@@ -18,18 +18,11 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QApplication>
-#include <QStyleFactory>
-#include <QPalette>
-#include <QFrame>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLibraryInfo>
 #include <QChart>
 #include <QChartView>
-#include <QHBoxLayout>
-#include <QVBoxLayout>
-#include <QSettings>
-#include <QGuiApplication>
-#include <QScreen>
-#include <QKeyEvent>
-#include <QStyleHints>
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
@@ -51,79 +44,80 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     statusBar()->showMessage(tr("Bereit"));
 
     applyTheme();
-    buildUi();
+    applyQtTranslation(!m_english);
+    setupUi();
 }
 
-bool MainWindow::systemPrefersDarkMode()
+// Qt-eigene Texte (OK/Abbrechen/Dateidialoge) passend zur App-Sprache laden.
+// Deutsch: qtbase_de aus der Qt-Installation; English: Qt-Standardtexte.
+void MainWindow::applyQtTranslation(bool german)
 {
-
-    const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
-    if (scheme == Qt::ColorScheme::Dark)
-        return true;
-    if (scheme == Qt::ColorScheme::Light)
-        return false;
-
-    const QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-                        QSettings::NativeFormat);
-    const QVariant v = reg.value(QStringLiteral("AppsUseLightTheme"));
-    if (v.isValid())
-        return v.toInt() == 0;
-
-    return true;
+    static QTranslator *qtTranslator = nullptr;
+    if (qtTranslator) {
+        qApp->removeTranslator(qtTranslator);
+        qtTranslator->deleteLater();
+        qtTranslator = nullptr;
+    }
+    if (!german)
+        return;
+    qtTranslator = new QTranslator(qApp);
+    if (!qtTranslator->load(QStringLiteral("qtbase_de"),
+                            QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+        qtTranslator->deleteLater();   // nicht gefunden: Qt-Standardtexte behalten
+        qtTranslator = nullptr;
+        return;
+    }
+    qApp->installTranslator(qtTranslator);
 }
 
-void MainWindow::buildUi()
+void MainWindow::setupUi()
 {
-    menuBar()->clear();
-    if (m_tabs)
-        m_activeTab = m_tabs->currentIndex();
-    auto *central = takeCentralWidget();
-    delete central;
-
     m_tabs = new QTabWidget(this);
     m_tabs->setTabPosition(QTabWidget::North);
     m_tabs->tabBar()->setExpanding(true);
     m_tabs->setDocumentMode(true);
-    auto *printerTab = new PrinterWidget(m_store, m_loader, this);
-    auto *partsTab = new PartsWidget(m_store, m_loader, this);
-    auto *materialTab = new MaterialWidget(m_store, this);
-    auto *errorTab = new ErrorLogWidget(m_store, this);
-    m_tabs->addTab(printerTab, tr("Druckerliste"));
-    m_tabs->addTab(partsTab, tr("Gedruckte Teile"));
-    m_tabs->addTab(materialTab, tr("Material"));
-    m_tabs->addTab(errorTab, tr("Fehlerlog"));
+    m_printerTab = new PrinterWidget(m_store, m_loader, this);
+    m_partsTab = new PartsWidget(m_store, m_loader, this);
+    m_materialTab = new MaterialWidget(m_store, this);
+    m_errorTab = new ErrorLogWidget(m_store, this);
+    m_tabs->addTab(m_printerTab, QString());
+    m_tabs->addTab(m_partsTab, QString());
+    m_tabs->addTab(m_materialTab, QString());
+    m_tabs->addTab(m_errorTab, QString());
 
     setCentralWidget(m_tabs);
-    m_tabs->setCurrentIndex(m_activeTab);
 
-    connect(printerTab, &PrinterWidget::statusMessage, this, [this](const QString &t) {
+    connect(m_printerTab, &PrinterWidget::statusMessage, this, [this](const QString &t) {
         m_status->setText(t);
     });
-    connect(partsTab, &PartsWidget::statusMessage, this, [this](const QString &t) {
+    connect(m_partsTab, &PartsWidget::statusMessage, this, [this](const QString &t) {
         m_status->setText(t);
     });
 
     buildMenus();
+    retranslateUi();
 }
 
 void MainWindow::buildMenus()
 {
-    auto *datei = menuBar()->addMenu(tr("&Datei"));
-    auto *folderAction = datei->addAction(tr("Datenordner wählen..."));
-    connect(folderAction, &QAction::triggered, this, &MainWindow::chooseDataFolder);
-    auto *aCsv = datei->addAction(tr("CSV exportieren (drucker_out/auftraege_out)..."));
-    connect(aCsv, &QAction::triggered, this, &MainWindow::runCsvExport);
-    auto *aSql = datei->addAction(tr("SQLite exportieren..."));
-    connect(aSql, &QAction::triggered, this, &MainWindow::runSqliteExport);
-    auto *aSqlIn = datei->addAction(tr("SQLite importieren..."));
-    connect(aSqlIn, &QAction::triggered, this, &MainWindow::runSqliteImport);
-    auto *reportAction = datei->addAction(tr("Bericht exportieren..."));
-    connect(reportAction, &QAction::triggered, this, &MainWindow::runReportExport);
+    m_menuFile = menuBar()->addMenu(QString());
+    auto *datei = m_menuFile;
+    m_actFolder = datei->addAction(QString());
+    connect(m_actFolder, &QAction::triggered, this, &MainWindow::chooseDataFolder);
+    m_actCsv = datei->addAction(QString());
+    connect(m_actCsv, &QAction::triggered, this, &MainWindow::runCsvExport);
+    m_actSqlExport = datei->addAction(QString());
+    connect(m_actSqlExport, &QAction::triggered, this, &MainWindow::runSqliteExport);
+    m_actSqlImport = datei->addAction(QString());
+    connect(m_actSqlImport, &QAction::triggered, this, &MainWindow::runSqliteImport);
+    m_actReport = datei->addAction(QString());
+    connect(m_actReport, &QAction::triggered, this, &MainWindow::runReportExport);
     datei->addSeparator();
-    auto *aBeenden = datei->addAction(tr("Beenden"));
-    connect(aBeenden, &QAction::triggered, qApp, &QApplication::quit);
+    m_actQuit = datei->addAction(QString());
+    connect(m_actQuit, &QAction::triggered, qApp, &QApplication::quit);
 
-    auto *ansicht = menuBar()->addMenu(tr("&Ansicht"));
+    m_menuView = menuBar()->addMenu(QString());
+    auto *ansicht = m_menuView;
     m_themeAction = ansicht->addAction(tr("Darkmode umschalten"));
     m_themeAction->setCheckable(true);
     m_themeAction->setChecked(m_dark);
@@ -134,11 +128,56 @@ void MainWindow::buildMenus()
     m_langAction = ansicht->addAction(m_english ? tr("Zu Deutsch wechseln") : tr("Switch to English"));
     connect(m_langAction, &QAction::triggered, this, &MainWindow::switchLanguage);
 
-    auto *loginMenu = menuBar()->addMenu(tr("&Anmeldung"));
+    m_menuLogin = menuBar()->addMenu(QString());
+    auto *loginMenu = m_menuLogin;
     m_loginAction = loginMenu->addAction(
         Auth::role() == Auth::None ? tr("Anmelden...")
         : tr("Abmelden (%1)").arg(Auth::userName()));
     connect(m_loginAction, &QAction::triggered, this, &MainWindow::login);
+    m_createAccountAction = loginMenu->addAction(QString());
+    {
+        auto *aCreate = m_createAccountAction;
+        connect(aCreate, &QAction::triggered, this, [this]() {
+            CreateAccountDialog dlg(this);
+            if (dlg.exec() == QDialog::Accepted && dlg.eingabenGueltig()) {
+                QString err;
+                if (Auth::createAccount(dlg.userName(), dlg.password(), dlg.role(), &err))
+                    m_store->log(LogEntry::System, tr("Neuer Account: %1").arg(dlg.userName()));
+                else
+                    QMessageBox::warning(this, tr("Account erstellen"), err);
+            }
+        });
+    }
+}
+
+// Alle Texte neu setzen (Sprache/Login), ohne das UI neu aufzubauen
+void MainWindow::retranslateUi()
+{
+    setWindowTitle(tr("PrintFarm - Monitoring der 3D-Druckerfarm"));
+    m_menuFile->setTitle(tr("&Datei"));
+    m_actFolder->setText(tr("Datenordner wählen..."));
+    m_actCsv->setText(tr("CSV exportieren (drucker_out/auftraege_out)..."));
+    m_actSqlExport->setText(tr("SQLite exportieren..."));
+    m_actSqlImport->setText(tr("SQLite importieren..."));
+    m_actReport->setText(tr("Bericht exportieren..."));
+    m_actQuit->setText(tr("Beenden"));
+    m_menuView->setTitle(tr("&Ansicht"));
+    m_themeAction->setText(tr("Darkmode umschalten"));
+    m_fsAction->setText(tr("Vollbild (F)"));
+    m_langAction->setText(m_english ? tr("Zu Deutsch wechseln") : tr("Switch to English"));
+    m_menuLogin->setTitle(tr("&Anmeldung"));
+    m_loginAction->setText(Auth::role() == Auth::None ? tr("Anmelden...")
+                                                      : tr("Abmelden (%1)").arg(Auth::userName()));
+    m_createAccountAction->setText(tr("Account erstellen..."));
+    m_createAccountAction->setVisible(Auth::role() == Auth::Admin);
+    m_tabs->setTabText(0, tr("Druckerliste"));
+    m_tabs->setTabText(1, tr("Gedruckte Teile"));
+    m_tabs->setTabText(2, tr("Material"));
+    m_tabs->setTabText(3, tr("Fehlerlog"));
+    m_printerTab->retranslateUi();
+    m_partsTab->retranslateUi();
+    m_materialTab->retranslateUi();
+    m_errorTab->retranslateUi();
 }
 
 bool MainWindow::loadDataFolder(const QString &folder)
@@ -229,32 +268,33 @@ void MainWindow::login()
     if (Auth::role() != Auth::None) {
         Auth::logout();
         m_store->log(LogEntry::System, tr("Abmeldung: %1").arg(Auth::userName()));
-        buildUi();
+        retranslateUi();
         return;
     }
     LoginDialog dlg(this);
     if (dlg.exec() == QDialog::Accepted) {
-        if (!Auth::login(dlg.selectedRole(), dlg.name(), dlg.password())) {
+        // zuerst Account-Store, danach Legacy-Bootstrap (Rolle + Default-Passwort)
+        bool ok = Auth::loginWithAccount(dlg.name(), dlg.password());
+        if (!ok && Auth::accounts().isEmpty())
+            ok = Auth::login(dlg.selectedRole(), dlg.name(), dlg.password());
+        if (!ok) {
             m_store->log(LogEntry::System, tr("Fehlgeschlagene Anmeldung (falsches Passwort)"));
             QMessageBox::warning(this, tr("Anmeldung"),
-                tr("Falsches Passwort für die gewählte Rolle."));
-            statusBar()->showMessage(tr("Anmeldung fehlgeschlagen: falsches Passwort."));
+                tr("Unbekannter Benutzername oder falsches Passwort."));
+            statusBar()->showMessage(tr("Anmeldung fehlgeschlagen."));
             return;
         }
         m_store->log(LogEntry::System,
             tr("Anmeldung: %1 als %2").arg(Auth::userName(),
-                Auth::role() == Auth::Admin ? QStringLiteral("admin") :
-                Auth::role() == Auth::Engineer ? QStringLiteral("technik") : QStringLiteral("bediener")));
-        buildUi();
+                Auth::role() == Auth::Admin ? tr("admin") :
+                Auth::role() == Auth::Engineer ? tr("technik") : tr("bediener")));
+        retranslateUi();
     }
 }
 
 void MainWindow::applyTheme()
 {
-
-    qApp->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
-    qApp->setStyleSheet(m_dark ? dunklesStylesheet() : hellesStylesheet());
-    qApp->setPalette(m_dark ? dunklePalette() : hellePalette());
+    applyAppTheme(m_dark);   // Schrift, Palette, Style, Stylesheet (siehe theme.h)
 
     const auto charts = findChildren<QChartView*>();
     for (auto *c : charts)
@@ -310,7 +350,8 @@ void MainWindow::switchLanguage()
             m_english = false;
         }
     }
-    buildUi();
+    applyQtTranslation(!m_english);
+    retranslateUi();
     statusBar()->showMessage(m_english ? QStringLiteral("Language: English")
                                         : QStringLiteral("Sprache: Deutsch"));
 }

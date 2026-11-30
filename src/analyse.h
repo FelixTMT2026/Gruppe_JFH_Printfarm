@@ -4,8 +4,10 @@
 #include "datatypes.h"
 #include "datastore.h"
 #include <QStringList>
+#include <QCoreApplication>
 
 class ErrorDetection {
+    Q_DECLARE_TR_FUNCTIONS(ErrorDetection)
 public:
     struct Findings {
         bool poorlyTuned = false;
@@ -25,7 +27,7 @@ public:
 
 class Planning {
 public:
-    struct Assignment { QString jobId; QString printerId; QDateTime von; QDateTime bis; };
+    struct Assignment { QString jobId; QString printerId; QDateTime from; QDateTime to; };
 
     static QList<Assignment> assignJobsGreedy(const QList<Job> &pending,
                                    const QList<Printer> &printer,

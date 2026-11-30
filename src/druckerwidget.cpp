@@ -8,11 +8,9 @@
 #include <QLineEdit>
 #include <QComboBox>
 #include <QTableView>
-#include <QHeaderView>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSet>
 
 PrinterWidget::PrinterWidget(DataStore *store, ProtocolLoader *loader, QWidget *parent)
     : QWidget(parent), m_store(store), m_loader(loader)
@@ -21,14 +19,12 @@ PrinterWidget::PrinterWidget(DataStore *store, ProtocolLoader *loader, QWidget *
 
     auto *filter = new QHBoxLayout();
     m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("Suche nach ID, Modell, Standort..."));
     m_search->setClearButtonEnabled(true);
     m_statusFilter = new QComboBox(this);
-    m_statusFilter->addItem(tr("Alle Status"), QString());
-
+    m_statusFilter->addItem(QString(), QString());
     for (const auto &s : {QStringLiteral("bereit"), QStringLiteral("druckt"),
                           QStringLiteral("wartung"), QStringLiteral("defekt")})
-        m_statusFilter->addItem(s, s);
+        m_statusFilter->addItem(statusDisplay(s), s);   // Anzeige uebersetzt, itemData = Rohwert
 
     connect(store, &DataStore::dataLoaded, this, [this, store]() {
         for (const auto &d : store->printer()) {
@@ -41,12 +37,11 @@ PrinterWidget::PrinterWidget(DataStore *store, ProtocolLoader *loader, QWidget *
         }
     });
     m_kinematicsFilter = new QComboBox(this);
-    m_kinematicsFilter->addItem(tr("Alle Kinematiken"), QString());
+    m_kinematicsFilter->addItem(QString(), QString());
     for (const auto &k : {QStringLiteral("kartesisch"), QStringLiteral("corexy"),
                           QStringLiteral("delta")})
         m_kinematicsFilter->addItem(k, k);
-    m_resetBtn = new QPushButton(tr("Filter zurücksetzen"), this);
-    m_resetBtn->setToolTip(tr("Suche und alle Filter-Dropdowns auf „Alle“ zurücksetzen"));
+    m_resetBtn = new QPushButton(this);
     filter->addWidget(m_search, 1);
     filter->addWidget(m_statusFilter);
     filter->addWidget(m_kinematicsFilter);
@@ -55,14 +50,12 @@ PrinterWidget::PrinterWidget(DataStore *store, ProtocolLoader *loader, QWidget *
 
     m_model = new PrinterModel(store, this);
     connect(store, &DataStore::dataLoaded, m_model, &PrinterModel::refresh);
-    m_view = new QTableView(this);
-    m_view->setAlternatingRowColors(true);
+    auto *m_panel = new RoundedPanel(this);
+    m_view = m_panel->createView();
     m_view->setModel(m_model);
-    m_view->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_view->setSortingEnabled(true);
     m_view->setContextMenuPolicy(Qt::CustomContextMenu);
-    layout->addWidget(m_view);
+    layout->addWidget(m_panel);
 
     connect(m_search, &QLineEdit::textChanged, this, [this]() {
         m_model->setFilter(m_search->text(), m_statusFilter->currentData().toString(),
@@ -96,6 +89,23 @@ PrinterWidget::PrinterWidget(DataStore *store, ProtocolLoader *loader, QWidget *
         connect(sim, &QAction::triggered, this, [this, d]() { openPidSimulation(*d); });
         menu.exec(m_view->viewport()->mapToGlobal(pos));
     });
+    retranslateUi();
+}
+
+void PrinterWidget::retranslateUi()
+{
+    m_search->setPlaceholderText(tr("Suche nach ID, Modell, Standort..."));
+    m_statusFilter->setItemText(0, tr("Alle Status"));
+    // Filter-Eintrage neu uebersetzen (sonst blieben sie in der alten Sprache)
+    for (int i = 1; i < m_statusFilter->count(); ++i) {
+        const QString raw = m_statusFilter->itemData(i).toString();
+        if (raw.isEmpty() || raw.startsWith(QLatin1String("Status: "))) continue;
+        m_statusFilter->setItemText(i, statusDisplay(raw));
+    }
+    m_kinematicsFilter->setItemText(0, tr("Alle Kinematiken"));
+    m_resetBtn->setText(tr("Filter zurücksetzen"));
+    m_resetBtn->setToolTip(tr("Suche und alle Filter-Dropdowns auf „Alle“ zurücksetzen"));
+    m_model->retranslate();
 }
 
 void PrinterWidget::showDetails(const Printer &d)
@@ -108,10 +118,15 @@ Printer PrinterWidget::applyRoleRestrictions(const Printer &original, const Prin
 {
     Printer out = edited;
 
-    if ((out.location != original.location || out.status != original.status) && !Auth::mayEditMasterData())
-        out.location = original.location, out.status = original.status;
-    if ((out.pidKp != original.pidKp || out.pidKi != original.pidKi || out.pidKd != original.pidKd) && !Auth::mayEditPid())
-        out.pidKp = original.pidKp, out.pidKi = original.pidKi, out.pidKd = original.pidKd;
+    if ((out.location != original.location || out.status != original.status) && !Auth::mayEditMasterData()) {
+        out.location = original.location;
+        out.status = original.status;
+    }
+    if ((out.pidKp != original.pidKp || out.pidKi != original.pidKi || out.pidKd != original.pidKd) && !Auth::mayEditPid()) {
+        out.pidKp = original.pidKp;
+        out.pidKi = original.pidKi;
+        out.pidKd = original.pidKd;
+    }
     return out;
 }
 

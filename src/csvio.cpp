@@ -10,7 +10,7 @@ QList<QStringList> CsvIo::readCsv(const QString &path, bool *ok, QList<CsvError>
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         if (ok) *ok = false;
-        if (errors) errors->append({0, QStringLiteral("Datei nicht lesbar: %1").arg(path)});
+        if (errors) errors->append({0, tr("Datei nicht lesbar: %1").arg(path)});
         return rows;
     }
     QTextStream in(&f);
@@ -23,7 +23,7 @@ QList<QStringList> CsvIo::readCsv(const QString &path, bool *ok, QList<CsvError>
             continue;
 
         if (line.size() > 1024 * 1024) {
-            if (errors) errors->append({lineNo, QStringLiteral("Zeile zu lang (> 1 MB), uebersprungen")});
+            if (errors) errors->append({lineNo, tr("Zeile zu lang (> 1 MB), uebersprungen")});
             if (ok) *ok = false;
             continue;
         }
@@ -37,7 +37,7 @@ bool CsvIo::writeCsv(const QString &path, const QList<QStringList> &rows, QStrin
 {
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
-        if (errorOut) *errorOut = QStringLiteral("Datei nicht schreibbar: %1").arg(path);
+        if (errorOut) *errorOut = tr("Datei nicht schreibbar: %1").arg(path);
         return false;
     }
     QTextStream out(&f);

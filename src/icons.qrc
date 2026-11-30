@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="icons/dropdown-arrow.svg">icons/dropdown-arrow.svg</file>
+    </qresource>
+</RCC>

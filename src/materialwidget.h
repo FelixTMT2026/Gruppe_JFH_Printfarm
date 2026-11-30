@@ -9,6 +9,7 @@ class MaterialWidget : public QWidget {
     Q_OBJECT
 public:
     explicit MaterialWidget(DataStore *store, QWidget *parent = nullptr);
+    void retranslateUi();
 private:
     void updateStatistics();
     void adjustAxisLabels();
@@ -17,5 +18,6 @@ private:
     class QChartView *m_chart;
     class QLineSeries *m_series;
     class QDateTimeAxis *m_axisX;
+    class QValueAxis *m_axisY = nullptr;
     int m_anzahlTage = 0;
 };

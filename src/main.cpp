@@ -4,9 +4,11 @@
 #include <QStatusBar>
 #include <QLocale>
 #include "mainwindow.h"
+#include "dialogs.h"
+#include "auth.h"
+#include "theme.h"
 #include <QDir>
 #include <QFileInfo>
-#include <QMessageBox>
 
 int main(int argc, char *argv[])
 {
@@ -15,6 +17,17 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("Gruppe_03"));
 
     QLocale::setDefault(QLocale::c());
+
+    // App-Look (Schrift, Palette, Style, Stylesheet) und Qt-eigene Texte
+    // (OK/Abbrechen/Dateidialoge) VOR dem Login-Dialog anwenden, damit auch
+    // dieser bereits dem App-Theme folgt.
+    applyAppTheme(systemPrefersDarkMode());
+    MainWindow::applyQtTranslation(true);
+
+    // Anmeldung vor dem Hauptfenster: bei jedem Start Login-Dialog zeigen.
+    // Abbruch beendet die Anwendung, falsche Eingaben werden wiederholt.
+    if (!LoginDialog::loginAtStartup())
+        return 0;
 
     MainWindow w;
 

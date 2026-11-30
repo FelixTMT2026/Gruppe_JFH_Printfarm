@@ -11,6 +11,7 @@ class PartsWidget : public QWidget {
     Q_OBJECT
 public:
     explicit PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *parent = nullptr);
+    void retranslateUi();
 signals:
     void statusMessage(const QString &text);
 private:
@@ -28,5 +29,6 @@ private:
     class QLabel *m_info;
     class QLabel *m_costLabel;
     class QPushButton *m_planBtn;
+    class QGroupBox *m_detailBox = nullptr;
     QString m_currentJob;
 };

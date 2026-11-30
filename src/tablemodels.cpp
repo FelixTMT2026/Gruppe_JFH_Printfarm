@@ -2,8 +2,37 @@
 
 #include "tablemodels.h"
 #include "csvio.h"
+#include "theme.h"
+#include <QAbstractScrollArea>
+#include <QTableView>
+#include <QHeaderView>
+#include <QVBoxLayout>
+#include <QApplication>
+#include <QPainter>
+#include <QPainterPath>
+#include <QEvent>
+#include <QTimer>
 #include <QColor>
 #include <QtMath>
+
+// Anzeige-Uebersetzung fuer Datenwerte (Status/Ergebnis); unbekannte Werte bleiben Rohdaten.
+// (Quelltext bleibt Deutsch, die EN-Uebersetzung steht in app_en.ts.)
+QString statusDisplay(const QString &s)
+{
+    if (s == QLatin1String("bereit")) return QObject::tr("bereit");
+    if (s == QLatin1String("druckt")) return QObject::tr("druckt");
+    if (s == QLatin1String("wartung")) return QObject::tr("wartung");
+    if (s == QLatin1String("defekt")) return QObject::tr("defekt");
+    return s;
+}
+QString resultDisplay(const QString &s)
+{
+    if (s == QLatin1String("erfolgreich")) return QObject::tr("erfolgreich");
+    if (s == QLatin1String("abgebrochen")) return QObject::tr("abgebrochen");
+    if (s == QLatin1String("fehlgeschlagen")) return QObject::tr("fehlgeschlagen");
+    if (s == QLatin1String("ausstehend")) return QObject::tr("ausstehend");
+    return s;
+}
 
 PrinterModel::PrinterModel(const DataStore *store, QObject *parent)
     : QAbstractTableModel(parent), m_store(store) { rebuild(); }
@@ -50,7 +79,11 @@ QVariant PrinterModel::data(const QModelIndex &i, int role) const
         case ColModel: return m ? m->description : QStringLiteral("?");
         case ColLocation: return d->location;
         case ColOperatingHours: return qRound64(d->operatingHours);
-        case ColStatus: return d->status;
+        case ColHoursSinceMaintenance: {
+            const double h = m_store->hoursSinceLastMaintenance(d->printerId);
+            return h < 0 ? QStringLiteral("-") : QString::number(qRound64(h));
+        }
+        case ColStatus: return statusDisplay(d->status);
         }
     }
     if (role == Qt::ForegroundRole && i.column() == ColStatus) {
@@ -79,6 +112,11 @@ void PrinterModel::sort(int column, Qt::SortOrder order)
         case ColModel: cmp = (ma ? ma->description : QString()).compare(mb ? mb->description : QString()); break;
         case ColLocation: cmp = a->location.compare(b->location); break;
         case ColOperatingHours: cmp = (a->operatingHours < b->operatingHours) ? -1 : (a->operatingHours > b->operatingHours) ? 1 : 0; break;
+        case ColHoursSinceMaintenance: {
+            const double ha = m_store->hoursSinceLastMaintenance(a->printerId);
+            const double hb = m_store->hoursSinceLastMaintenance(b->printerId);
+            cmp = (ha < hb) ? -1 : (ha > hb) ? 1 : 0; break;
+        }
         case ColStatus: cmp = a->status.compare(b->status); break;
         default: cmp = a->printerId.compare(b->printerId);
         }
@@ -95,6 +133,7 @@ QVariant PrinterModel::headerData(int s, Qt::Orientation o, int role) const
     case ColModel: return tr("Modell");
     case ColLocation: return tr("Standort");
     case ColOperatingHours: return tr("Betriebsstunden");
+    case ColHoursSinceMaintenance: return tr("h seit letzter Wartung");
     case ColStatus: return tr("Status");
     }
     return {};
@@ -140,7 +179,7 @@ QVariant JobModel::data(const QModelIndex &i, int role) const
         case ColPart: return a->part;
         case ColStart: return CsvIo::formatDateTime(a->start);
         case ColDuration: return qRound64(a->plannedMinutes);
-        case ColResult: return a->jobResult;
+        case ColResult: return resultDisplay(a->jobResult);
         case ColError: return a->errorCode;
         }
     }
@@ -370,4 +409,137 @@ QVariant LogModel::headerData(int s, Qt::Orientation o, int role) const
     case ColMessage: return tr("Meldung");
     }
     return {};
+}
+
+// Fokusrahmen (dünne Form in der angeklickten Zelle) nicht zeichnen
+void NoFocusDelegate::paint(QPainter *p, const QStyleOptionViewItem &opt, const QModelIndex &idx) const
+{
+    QStyleOptionViewItem o = opt;
+    o.state &= ~QStyle::State_HasFocus;
+    QStyledItemDelegate::paint(p, o, idx);
+}
+
+
+// --- Rundete Karten: Fuellung (Panel) + Rahmen (Overlay ueber allem) -----------
+
+// Gemeinsame Kartenform: Fuellung und Rahmen verwenden denselben Pfad, damit
+// der Strich exakt auf der Fuellungskante liegt (keine Kerben, keine Luecke).
+// Das 0,5-px-Offset haelt den 1,2-px-Strich vollstaendig innerhalb des Widgets.
+static QPainterPath cardPath(const QRect &rect)
+{
+    const qreal radius = qMax(1.0, uiCornerRadius() - 0.5);
+    QPainterPath path;
+    path.addRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    return path;
+}
+
+RoundedPanel::RoundedPanel(QWidget *parent) : QWidget(parent)
+{
+    m_ring = new RingOverlay(this);
+}
+
+bool RoundedPanel::event(QEvent *e)
+{
+    // Neu eingefuegte Kinder (Liste) landen von sich aus ueber dem Overlay -
+    // deshalb nach jedem ChildAdded das Overlay wieder nach oben legen.
+    // (m_ring ist null, waehrend das Overlay selbst gerade erzeugt wird.)
+    if (e->type() == QEvent::ChildAdded && m_ring)
+        m_ring->raise();
+    else if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange)
+        update();   // Theme-Wechsel: Ring mit neuen Farben neu zeichnen
+    return QWidget::event(e);
+}
+
+void RoundedPanel::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    if (m_ring) {
+        m_ring->setGeometry(rect());
+        m_ring->raise();
+    }
+}
+
+void RoundedPanel::paintEvent(QPaintEvent *e)
+{
+    QWidget::paintEvent(e);
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(qApp->palette().color(QPalette::Base));   // Surface unter der Liste (frisch)
+    p.drawPath(cardPath(rect()));
+}
+
+QColor RoundedPanel::ringColor() const
+{
+    // App-Palette statt Widget-Palette: QSS-Regeln frieren Widget-Paletten ein,
+    // die App-Palette wird bei jedem Moduswechsel garantiert erneuert.
+    const bool dark = qApp->palette().color(QPalette::Window).lightness() < 128;
+    return hasFocusedView()
+        ? (dark ? QColor(88, 166, 255) : QColor(9, 105, 218))    // Akzent bei Fokus
+        : (dark ? QColor(48, 54, 61) : QColor(208, 215, 222));   // Rahmenfarbe sonst
+}
+
+bool RoundedPanel::hasFocusedView() const
+{
+    const auto *view = findChild<QAbstractScrollArea*>();
+    return view && view->hasFocus();
+}
+
+RingOverlay::RingOverlay(RoundedPanel *panel) : QWidget(panel), m_panel(panel)
+{
+    setAttribute(Qt::WA_TransparentForMouseEvents);   // Klicks gehen an die Liste
+    setFocusPolicy(Qt::NoFocus);
+}
+
+bool RingOverlay::event(QEvent *e)
+{
+    if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange)
+        update();
+    return QWidget::event(e);
+}
+
+void RingOverlay::paintEvent(QPaintEvent *e)
+{
+    QWidget::paintEvent(e);
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(m_panel->ringColor(), 1.2));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(cardPath(rect()));   // kompletter Ring in einem Zug, ununterbrechbar
+}
+
+ListView::ListView(QWidget *parent) : QTableView(parent)
+{
+    // gemeinsame Listen-Defaults dieser App (siehe tablemodels.h)
+    setFrameShape(QFrame::NoFrame);   // Rahmen malt das umgebende Panel
+    verticalHeader()->setVisible(false);   // keine schmale Zeilenkopf-Spalte links
+    setItemDelegate(new NoFocusDelegate(this));
+    setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setAlternatingRowColors(true);
+    horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    setSelectionBehavior(QAbstractItemView::SelectRows);
+}
+
+ListView *RoundedPanel::createView()
+{
+    // Liste bündig innen (1 px) anlegen; Overlay bleibt automatisch oberstes Kind
+    auto *inner = new QVBoxLayout(this);
+    inner->setContentsMargins(1, 1, 1, 1);
+    auto *view = new ListView(this);
+    inner->addWidget(view);
+    return view;
+}
+
+void ListView::focusInEvent(QFocusEvent *e)
+{
+    QTableView::focusInEvent(e);
+    if (auto *panel = qobject_cast<RoundedPanel*>(parentWidget()))
+        panel->update();   // Ring in Akzentfarbe neu zeichnen
+}
+
+void ListView::focusOutEvent(QFocusEvent *e)
+{
+    QTableView::focusOutEvent(e);
+    if (auto *panel = qobject_cast<RoundedPanel*>(parentWidget()))
+        panel->update();   // Ring in Rahmenfarbe zuruecksetzen
 }

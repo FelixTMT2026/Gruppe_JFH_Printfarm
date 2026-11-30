@@ -12,7 +12,6 @@
 #include <QTableView>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
-#include <QHeaderView>
 #include <QPushButton>
 #include <QCheckBox>
 #include <QFileDialog>
@@ -26,21 +25,87 @@ LoginDialog::LoginDialog(QWidget *parent) : QDialog(parent)
 {
     setWindowTitle(tr("Anmelden"));
     auto *form = new QFormLayout(this);
+    m_name = new QLineEdit(this);
+    m_password = new QLineEdit(this);
+    m_password->setEchoMode(QLineEdit::Password);
     m_role = new QComboBox(this);
     m_role->addItem(tr("Bediener"), Auth::Operator);
     m_role->addItem(tr("Technik"), Auth::Engineer);
     m_role->addItem(tr("Admin"), Auth::Admin);
-    m_name = new QLineEdit(this);
-    m_password = new QLineEdit(this);
-    m_password->setEchoMode(QLineEdit::Password);
-    form->addRow(tr("Rolle:"), m_role);
-    form->addRow(tr("Name:"), m_name);
+    const bool hasAccounts = !Auth::accounts().isEmpty();
+    m_role->setEnabled(!hasAccounts);   // Rolle nur relevant ohne Account-Datei (Bootstrap)
+    m_role->setToolTip(tr("Nur ohne bestehende Accounts relevant (Legacy-Bootstrap-Passwoerter)"));
+    form->addRow(tr("Benutzername:"), m_name);
     form->addRow(tr("Passwort:"), m_password);
+    form->addRow(tr("Rolle (nur Bootstrap):"), m_role);
     auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(btns, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(btns, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    auto *createBtn = new QPushButton(tr("Account erstellen..."), this);
+    createBtn->setEnabled(!hasAccounts || Auth::role() == Auth::Admin);
+    connect(createBtn, &QPushButton::clicked, this, [this]() {
+        CreateAccountDialog dlg(this);
+        dlg.exec();
+    });
+    form->addRow(btns);
+    form->addRow(createBtn);
+}
+
+// Start-Anmeldung: Dialog wiederholt anbieten, bis login erfolgreich oder
+// abgebrochen wird (statt die Anwendung ohne Rueckmeldung zu beenden).
+bool LoginDialog::loginAtStartup()
+{
+    LoginDialog dlg;
+    for (;;) {
+        if (dlg.exec() != QDialog::Accepted)
+            return false;
+        if (Auth::loginWithAccount(dlg.name(), dlg.password()))
+            return true;
+        // Fallback auf Legacy-Bootstrap (Rolle + Default-Passwort) nur ohne Account-Datei
+        if (Auth::accounts().isEmpty() && Auth::login(dlg.selectedRole(), dlg.name(), dlg.password()))
+            return true;
+        QMessageBox::warning(&dlg, tr("Anmeldung"),
+                             tr("Unbekannter Benutzername oder falsches Passwort."));
+    }
+}
+
+// ---------------------------------------------------------------- CreateAccountDialog
+CreateAccountDialog::CreateAccountDialog(QWidget *parent) : QDialog(parent)
+{
+    setWindowTitle(tr("Account erstellen"));
+    auto *form = new QFormLayout(this);
+    m_user = new QLineEdit(this);
+    m_pw = new QLineEdit(this);
+    m_pw->setEchoMode(QLineEdit::Password);
+    m_pw2 = new QLineEdit(this);
+    m_pw2->setEchoMode(QLineEdit::Password);
+    m_role = new QComboBox(this);
+    m_role->addItem(tr("Bediener"), Auth::Operator);
+    m_role->addItem(tr("Technik"), Auth::Engineer);
+    m_role->addItem(tr("Admin"), Auth::Admin);
+    if (Auth::accounts().isEmpty())
+        m_role->setCurrentIndex(2);   // erster Account ist immer admin
+    form->addRow(tr("Benutzername:"), m_user);
+    form->addRow(tr("Passwort (min. 8 Zeichen):"), m_pw);
+    form->addRow(tr("Passwort wiederholen:"), m_pw2);
+    form->addRow(tr("Rolle:"), m_role);
+    auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    connect(btns, &QDialogButtonBox::accepted, this, [this]() {
+        m_valid = m_user->text().trimmed().size() >= 1
+                  && m_pw->text().size() >= 8
+                  && m_pw->text() == m_pw2->text();
+        if (m_valid)
+            accept();
+        else
+            QMessageBox::warning(this, tr("Ungültige Eingabe"),
+                tr("Benutzername nicht leer, Passwort min. 8 Zeichen und identisch wiederholen."));
+    });
+    connect(btns, &QDialogButtonBox::rejected, this, &QDialog::reject);
     form->addRow(btns);
 }
+QString CreateAccountDialog::userName() const { return m_user->text().trimmed(); }
+QString CreateAccountDialog::password() const { return m_pw->text(); }
+Auth::Role CreateAccountDialog::role() const { return static_cast<Auth::Role>(m_role->currentData().toInt()); }
 Auth::Role LoginDialog::selectedRole() const
 { return static_cast<Auth::Role>(m_role->currentData().toInt()); }
 QString LoginDialog::name() const { return m_name->text().trimmed(); }
@@ -75,26 +140,22 @@ PrinterDetailDialog::PrinterDetailDialog(const Printer &d, const DataStore *stor
     auto *splitter = new QSplitter(Qt::Vertical, this);
     m_model = new JobModel(store, this);
     m_model->setPrinterOnly(d.printerId);
-    m_jobsView = new QTableView(this);
-    m_jobsView->setAlternatingRowColors(true);
+    auto *jobsPanel = new RoundedPanel(this);
+    m_jobsView = jobsPanel->createView();
     m_jobsView->setModel(m_model);
-    m_jobsView->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_jobsView->setSelectionBehavior(QAbstractItemView::SelectRows);
     connect(m_jobsView, &QTableView::clicked, this, [this](const QModelIndex &idx) {
         if (const Job *a = m_model->jobAtRow(idx.row())) showJob(*a);
     });
-    splitter->addWidget(m_jobsView);
+    splitter->addWidget(jobsPanel);
 
     auto *maintenanceBox = new QGroupBox(tr("Wartungen"), this);
     auto *wl = new QVBoxLayout(maintenanceBox);
     m_maintenanceModel = new MaintenanceModel(store, maintenanceBox);
     m_maintenanceModel->setPrinterOnly(d.printerId);
-    m_maintenancesView = new QTableView(maintenanceBox);
-    m_maintenancesView->setAlternatingRowColors(true);
+    auto *maintPanel = new RoundedPanel(maintenanceBox);
+    m_maintenancesView = maintPanel->createView();
     m_maintenancesView->setModel(m_maintenanceModel);
-    m_maintenancesView->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_maintenancesView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    wl->addWidget(m_maintenancesView);
+    wl->addWidget(maintPanel);
     splitter->addWidget(maintenanceBox);
 
     auto *unten = new QSplitter(Qt::Horizontal, this);
@@ -116,9 +177,6 @@ PrinterDetailDialog::PrinterDetailDialog(const Printer &d, const DataStore *stor
         if (a.jobResult != QLatin1String("ausstehend") && !loader->isCached(a.jobId))
             loader->loadAsync(a.jobId);
     }
-    connect(loader, &ProtocolLoader::fertig, this, [this](const QString &) {
-
-    });
 }
 
 void PrinterDetailDialog::showJob(const Job &a)
@@ -141,7 +199,7 @@ void PrinterDetailDialog::showJob(const Job &a)
     QString t;
     if (rg.available) {
         t = tr("Regelgüte %1:<br>Anstiegszeit: %2 s<br>Überschwingen: %3 K (%4 %)<br>"
-               "Ausregelzeit: %5<br Mittlere Abweichung Druck: %6 K<br>Maximale Abweichung: %7 K")
+               "Ausregelzeit: %5<br>Mittlere Abweichung Druck: %6 K<br>Maximale Abweichung: %7 K")
             .arg(a.jobId.toHtmlEscaped()).arg(qRound64(rg.riseTimeS)).arg(qRound64(rg.overshootK))
             .arg(qRound64(rg.overshootPercent))
             .arg(rg.settled ? QString::number(rg.settlingTimeS, 'f', 1) + QStringLiteral(" s")
@@ -169,11 +227,13 @@ PrinterEditDialog::PrinterEditDialog(const Printer &d, QWidget *parent) : QDialo
     auto *form = new QFormLayout(this);
     m_locationEdit = new QLineEdit(d.location, this);
     m_status = new QComboBox(this);
-    m_status->addItems({QStringLiteral("bereit"), QStringLiteral("druckt"),
-                        QStringLiteral("wartung"), QStringLiteral("defekt")});
-    if (m_status->findText(d.status) < 0)
-        m_status->addItem(d.status);
-    m_status->setCurrentText(d.status);
+    // Anzeige uebersetzt wie in Liste/Filters, itemData = Rohwert fuer den DataStore
+    for (const auto &s : {QStringLiteral("bereit"), QStringLiteral("druckt"),
+                          QStringLiteral("wartung"), QStringLiteral("defekt")})
+        m_status->addItem(statusDisplay(s), s);
+    if (m_status->findData(d.status) < 0)
+        m_status->addItem(d.status, d.status);   // unbekannter Status bleibt als Rohwert waehlbar
+    m_status->setCurrentIndex(m_status->findData(d.status));
     m_kp = new QLineEdit(QString::number(d.pidKp), this);
     m_ki = new QLineEdit(QString::number(d.pidKi), this);
     m_kd = new QLineEdit(QString::number(d.pidKd), this);
@@ -188,17 +248,17 @@ PrinterEditDialog::PrinterEditDialog(const Printer &d, QWidget *parent) : QDialo
     form->addRow(btns);
 }
 
-Printer PrinterEditDialog::editedPrinter() const
+Printer PrinterEditDialog::editedPrinter()
 {
     Printer d;
     d.printerId = m_printerId;
     d.location = m_locationEdit->text().trimmed();
-    d.status = m_status->currentText();
+    d.status = m_status->currentData().toString();   // Rohwert, nicht die Anzeige-Uebersetzung
     bool okKp = false, okKi = false, okKd = false;
     d.pidKp = m_kp->text().toDouble(&okKp);
     d.pidKi = m_ki->text().toDouble(&okKi);
     d.pidKd = m_kd->text().toDouble(&okKd);
-    const_cast<PrinterEditDialog*>(this)->m_gueltig = okKp && okKi && okKd;
+    m_gueltig = okKp && okKi && okKd;
     return d;
 }
 

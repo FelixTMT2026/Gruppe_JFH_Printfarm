@@ -17,8 +17,6 @@ public:
     void clear();
     void setDarkMode(bool dark);
     QString currentJob() const { return m_jobId; }
-
-    static QVector<double> adaptiveTimeScale(const QVector<QPointF> &pts, bool adaptive);
 protected:
     void resizeEvent(QResizeEvent *e) override;
 private:
@@ -30,6 +28,4 @@ private:
     QVector<QPair<double, QString>> m_events;
     double m_maxTemp = 250.0;
     bool m_rawData = false;
-    bool m_adaptive = false;
-    class QCheckBox *m_adaptiveBox = nullptr;
 };

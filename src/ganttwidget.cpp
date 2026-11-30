@@ -21,6 +21,10 @@ void GanttWidget::setSchedule(const QList<Planning::Assignment> &assignments,
 {
     m_assignments = assignments;
     m_printerIds = printerIds;
+    // gesamte benoetigte Hoehe freigeben, damit in der ScrollArea nichts abgeschnitten wird
+    const int topMargin = 28, rowH = 30, bottomLabel = 26;
+    setMinimumHeight(topMargin + qMax(1, int(printerIds.size())) * rowH + bottomLabel + 8);
+    setMinimumWidth(560);
     update();
 }
 
@@ -39,11 +43,11 @@ void GanttWidget::paintEvent(QPaintEvent *)
         p.drawText(rect(), Qt::AlignCenter, tr("Noch keine Planung vorhanden - „Auftragsplanung (Greedy)“ klicken."));
         return;
     }
-    const int leftMargin = 60, topMargin = 24, rowH = 26;
+    const int leftMargin = 70, topMargin = 28, rowH = 30;
     QDateTime tMin, tMax;
     for (const auto &z : m_assignments) {
-        if (!tMin.isValid() || z.von < tMin) tMin = z.von;
-        if (!tMax.isValid() || z.bis > tMax) tMax = z.bis;
+        if (!tMin.isValid() || z.from < tMin) tMin = z.from;
+        if (!tMax.isValid() || z.to > tMax) tMax = z.to;
     }
     if (!tMin.isValid()) return;
     const double spanSec = qMax(1.0, double(tMin.secsTo(tMax)));
@@ -75,12 +79,22 @@ void GanttWidget::paintEvent(QPaintEvent *)
         p.drawLine(leftMargin, y + rowH - 1, leftMargin + plotWidth, y + rowH - 1);
         for (const auto &z : m_assignments) {
             if (z.printerId != m_printerIds[i]) continue;
-            const int x0 = leftMargin + int(double(tMin.secsTo(z.von)) / spanSec * plotWidth);
-            const int x1 = leftMargin + int(double(tMin.secsTo(z.bis)) / spanSec * plotWidth);
-            p.fillRect(QRect(x0, y + 4, qMax(3, x1 - x0), rowH - 8), barCol);
-            p.setPen(dark ? QColor(255, 255, 255) : QColor(255, 255, 255));
-            p.drawText(QRect(x0 + 3, y + 4, qMax(3, x1 - x0) - 6, rowH - 8),
-                       Qt::AlignLeft | Qt::AlignVCenter, z.jobId);
+            const int x0 = leftMargin + int(double(tMin.secsTo(z.from)) / spanSec * plotWidth);
+            const int x1 = leftMargin + int(double(tMin.secsTo(z.to)) / spanSec * plotWidth);
+            const int w = qMax(3, x1 - x0);
+            p.fillRect(QRect(x0, y + 4, w, rowH - 8), barCol);
+            if (w >= 44) {   // Job-ID nur wenn sie hineinpasst (sonst abgeschnitten)
+                p.setPen(QColor(255, 255, 255));
+                p.drawText(QRect(x0 + 4, y + 4, w - 8, rowH - 8),
+                           Qt::AlignLeft | Qt::AlignVCenter, z.jobId);
+            }
         }
+    }
+    // "Jetzt"-Linie, falls im dargestellten Zeitraum
+    const QDateTime now = QDateTime::currentDateTime();
+    if (now >= tMin && now <= tMax) {
+        const int x = leftMargin + int(double(tMin.secsTo(now)) / spanSec * plotWidth);
+        p.setPen(QColor(214, 69, 49));
+        p.drawLine(x, topMargin - 6, x, topMargin + plotHeight + 4);
     }
 }

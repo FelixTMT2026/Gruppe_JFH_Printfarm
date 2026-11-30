@@ -16,6 +16,7 @@ qt_add_executable(PrintFarm_Gruppe_03 WIN32   # WIN32 = GUI-Subsystem, kein Kons
     src/main.cpp
     src/datatypes.h
     src/theme.h
+    src/icons.qrc
     src/csvio.h            src/csvio.cpp
     src/datastore.h        src/datastore.cpp
     src/protocol.h         src/protocol.cpp

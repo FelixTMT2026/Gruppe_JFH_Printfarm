@@ -44,7 +44,7 @@ static bool parseRows(const QString &path, const char *name,
         return false;
     }
     if (rows.isEmpty()) {
-        errors.append({0, QStringLiteral("%1: Datei leer").arg(name)});
+        errors.append({0, DataStore::tr("%1: Datei leer").arg(name)});
         return false;
     }
     int line = 1;
@@ -76,7 +76,7 @@ static double numberOrError(const QString &raw, const QString &field, int line,
     const double v = toDouble(raw, &good);
     if (ok) *ok = good;
     if (!good && !raw.trimmed().isEmpty())
-        warns.append({line, QStringLiteral("%1 Zeile %2: „%3“ ist keine Zahl (Feld %4) -> 0")
+        warns.append({line, DataStore::tr("%1 Zeile %2: „%3“ ist keine Zahl (Feld %4) -> 0")
                           .arg(datei).arg(line).arg(raw, field)});
     return v;
 }
@@ -87,7 +87,7 @@ bool DataStore::loadModels(const QString &path)
     QList<CsvError> warns;
     bool ok = parseRows(path, "modelle.csv", m_models, errors,
         [&](const QStringList &r, int line, DeviceModel &m, QString &err) {
-            if (r.size() < 11) { err = QStringLiteral("zu wenige Spalten (%1)").arg(r.size()); return false; }
+            if (r.size() < 11) { err = tr("zu wenige Spalten (%1)").arg(r.size()); return false; }
             m.modelId = r[0]; m.manufacturer = r[1]; m.description = r[2]; m.kinematics = r[3];
             m.buildXMm = numberOrError(r[4], QStringLiteral("bauraum_x_mm"), line, "modelle.csv", warns);
             m.buildYMm = numberOrError(r[5], QStringLiteral("bauraum_y_mm"), line, "modelle.csv", warns);
@@ -96,15 +96,15 @@ bool DataStore::loadModels(const QString &path)
             m.maxBedTempC = numberOrError(r[8], QStringLiteral("max_betttemp_c"), line, "modelle.csv", warns);
             m.nozzleHeaterW = numberOrError(r[9], QStringLiteral("heizleistung_duese_w"), line, "modelle.csv", warns);
             m.bedHeaterW = numberOrError(r[10], QStringLiteral("heizleistung_bett_w"), line, "modelle.csv", warns);
-            if (m.modelId.isEmpty()) { err = QStringLiteral("modell_id leer"); return false; }
+            if (m.modelId.isEmpty()) { err = tr("modell_id leer"); return false; }
             return true;
         });
     for (const auto &e : errors)
-        log(ok ? LogEntry::Import : LogEntry::File, QStringLiteral("modelle.csv Zeile %1: %2").arg(e.line).arg(e.message));
+        log(ok ? LogEntry::Import : LogEntry::File, tr("modelle.csv Zeile %1: %2").arg(e.line).arg(e.message));
     for (const auto &w : warns)
         log(LogEntry::Validation, w.message);
     if (!ok && errors.isEmpty())
-        log(LogEntry::File, QStringLiteral("modelle.csv konnte nicht geladen werden"));
+        log(LogEntry::File, tr("modelle.csv konnte nicht geladen werden"));
     return ok;
 }
 
@@ -114,22 +114,22 @@ bool DataStore::loadMaterials(const QString &path)
     QList<CsvError> warns;
     bool ok = parseRows(path, "materialien.csv", m_materialien, errors,
         [&](const QStringList &r, int line, Material &m, QString &err) {
-            if (r.size() < 7) { err = QStringLiteral("zu wenige Spalten (%1)").arg(r.size()); return false; }
+            if (r.size() < 7) { err = tr("zu wenige Spalten (%1)").arg(r.size()); return false; }
             m.materialId = r[0]; m.description = r[1];
             m.nozzleTempC = numberOrError(r[2], QStringLiteral("duesentemp_c"), line, "materialien.csv", warns);
             m.bedTempC = numberOrError(r[3], QStringLiteral("betttemp_c"), line, "materialien.csv", warns);
             m.densityGCm3 = numberOrError(r[4], QStringLiteral("dichte_g_cm3"), line, "materialien.csv", warns);
             m.priceEurKg = numberOrError(r[5], QStringLiteral("preis_eur_kg"), line, "materialien.csv", warns);
             m.fanPercent = numberOrError(r[6], QStringLiteral("luefter_prozent"), line, "materialien.csv", warns);
-            if (m.materialId.isEmpty()) { err = QStringLiteral("material_id leer"); return false; }
+            if (m.materialId.isEmpty()) { err = tr("material_id leer"); return false; }
             return true;
         });
     for (const auto &e : errors)
-        log(ok ? LogEntry::Import : LogEntry::File, QStringLiteral("materialien.csv Zeile %1: %2").arg(e.line).arg(e.message));
+        log(ok ? LogEntry::Import : LogEntry::File, tr("materialien.csv Zeile %1: %2").arg(e.line).arg(e.message));
     for (const auto &w : warns)
         log(LogEntry::Validation, w.message);
     if (!ok && errors.isEmpty())
-        log(LogEntry::File, QStringLiteral("materialien.csv konnte nicht geladen werden"));
+        log(LogEntry::File, tr("materialien.csv konnte nicht geladen werden"));
     return ok;
 }
 
@@ -139,12 +139,12 @@ bool DataStore::loadPrinters(const QString &path)
     QList<CsvError> warns;
     bool ok = parseRows(path, "drucker.csv", m_printers, errors,
         [&](const QStringList &r, int line, Printer &d, QString &err) {
-            if (r.size() < 11) { err = QStringLiteral("zu wenige Spalten (%1)").arg(r.size()); return false; }
+            if (r.size() < 11) { err = tr("zu wenige Spalten (%1)").arg(r.size()); return false; }
             d.printerId = r[0]; d.modelId = r[1]; d.location = r[2];
             d.commissionedOn = CsvIo::parseDate(r[3]);
 
             if (d.commissionedOn.isValid() == false && !r[3].trimmed().isEmpty())
-                warns.append({line, QStringLiteral("drucker.csv Zeile %1: ungültiges Datum inbetriebnahme: %2").arg(line).arg(r[3])});
+                warns.append({line, tr("drucker.csv Zeile %1: ungültiges Datum inbetriebnahme: %2").arg(line).arg(r[3])});
             d.operatingHours = numberOrError(r[4], QStringLiteral("betriebsstunden"), line, "drucker.csv", warns);
             d.nozzleMm = numberOrError(r[5], QStringLiteral("duese_mm"), line, "drucker.csv", warns);
             d.firmware = r[6];
@@ -152,15 +152,15 @@ bool DataStore::loadPrinters(const QString &path)
             d.pidKi = numberOrError(r[8], QStringLiteral("pid_ki"), line, "drucker.csv", warns);
             d.pidKd = numberOrError(r[9], QStringLiteral("pid_kd"), line, "drucker.csv", warns);
             d.status = r[10];
-            if (d.printerId.isEmpty()) { err = QStringLiteral("drucker_id leer"); return false; }
+            if (d.printerId.isEmpty()) { err = tr("drucker_id leer"); return false; }
             return true;
         });
     for (const auto &e : errors)
-        log(ok ? LogEntry::Import : LogEntry::File, QStringLiteral("drucker.csv Zeile %1: %2").arg(e.line).arg(e.message));
+        log(ok ? LogEntry::Import : LogEntry::File, tr("drucker.csv Zeile %1: %2").arg(e.line).arg(e.message));
     for (const auto &w : warns)
         log(LogEntry::Validation, w.message);
     if (!ok && errors.isEmpty())
-        log(LogEntry::File, QStringLiteral("drucker.csv konnte nicht geladen werden"));
+        log(LogEntry::File, tr("drucker.csv konnte nicht geladen werden"));
     return ok;
 }
 
@@ -170,21 +170,21 @@ bool DataStore::loadJobs(const QString &path)
     QList<CsvError> warns;
     bool ok = parseRows(path, "auftraege.csv", m_auftraege, errors,
         [&](const QStringList &r, int line, Job &a, QString &err) {
-            if (r.size() < 11) { err = QStringLiteral("zu wenige Spalten (%1)").arg(r.size()); return false; }
+            if (r.size() < 11) { err = tr("zu wenige Spalten (%1)").arg(r.size()); return false; }
             a.jobId = r[0]; a.printerId = r[1]; a.materialId = r[2]; a.part = r[3];
             a.start = CsvIo::parseDateTime(r[4]); a.ende = CsvIo::parseDateTime(r[5]);
             a.plannedMinutes = numberOrError(r[6], QStringLiteral("dauer_soll_min"), line, "auftraege.csv", warns);
             a.plannedFilamentG = numberOrError(r[7], QStringLiteral("filament_soll_g"), line, "auftraege.csv", warns);
             a.jobResult = r[8]; a.errorCode = r[9]; a.note = r[10];
-            if (a.jobId.isEmpty()) { err = QStringLiteral("auftrag_id leer"); return false; }
+            if (a.jobId.isEmpty()) { err = tr("auftrag_id leer"); return false; }
             return true;
         });
     for (const auto &e : errors)
-        log(ok ? LogEntry::Import : LogEntry::File, QStringLiteral("auftraege.csv Zeile %1: %2").arg(e.line).arg(e.message));
+        log(ok ? LogEntry::Import : LogEntry::File, tr("auftraege.csv Zeile %1: %2").arg(e.line).arg(e.message));
     for (const auto &w : warns)
         log(LogEntry::Validation, w.message);
     if (!ok && errors.isEmpty())
-        log(LogEntry::File, QStringLiteral("auftraege.csv konnte nicht geladen werden"));
+        log(LogEntry::File, tr("auftraege.csv konnte nicht geladen werden"));
     return ok;
 }
 
@@ -194,17 +194,17 @@ bool DataStore::loadMaintenances(const QString &path)
     QList<CsvError> warns;
     const bool ok = parseRows(path, "wartungen.csv", m_maintenances, errors,
         [&](const QStringList &r, int line, Maintenance &w, QString &err) {
-            if (r.size() < 6) { err = QStringLiteral("zu wenige Spalten (%1)").arg(r.size()); return false; }
+            if (r.size() < 6) { err = tr("zu wenige Spalten (%1)").arg(r.size()); return false; }
             w.maintenanceId = r[0]; w.printerId = r[1]; w.date = CsvIo::parseDate(r[2]);
             if (w.date.isValid() == false && !r[2].trimmed().isEmpty())
-                warns.append({line, QStringLiteral("wartungen.csv Zeile %1: ungültiges Datum: %2").arg(line).arg(r[2])});
+                warns.append({line, tr("wartungen.csv Zeile %1: ungültiges Datum: %2").arg(line).arg(r[2])});
             w.kind = r[3];
             w.durationMin = numberOrError(r[4], QStringLiteral("dauer_min"), line, "wartungen.csv", warns);
             w.note = r[5];
             return !w.maintenanceId.isEmpty();
         });
     for (const auto &e : errors)
-        log(ok ? LogEntry::Import : LogEntry::File, QStringLiteral("wartungen.csv Zeile %1: %2").arg(e.line).arg(e.message));
+        log(ok ? LogEntry::Import : LogEntry::File, tr("wartungen.csv Zeile %1: %2").arg(e.line).arg(e.message));
     for (const auto &w : warns)
         log(LogEntry::Validation, w.message);
     return ok;
@@ -224,17 +224,17 @@ void DataStore::validateConsistency()
     for (const auto &m : m_models) {
         if (m.maxNozzleTempC > kMaxNozzleTempPlausibleC)
             log(LogEntry::Validation,
-                   QStringLiteral("Modell %1: max. Düsentemp %2 °C unrealistisch (> %3 °C)")
+                   tr("Modell %1: max. Düsentemp %2 °C unrealistisch (> %3 °C)")
                        .arg(m.modelId).arg(m.maxNozzleTempC).arg(kMaxNozzleTempPlausibleC));
         if (m.maxBedTempC > kMaxBedTempPlausibleC)
             log(LogEntry::Validation,
-                   QStringLiteral("Modell %1: max. Betttemp %2 °C unrealistisch (> %3 °C)")
+                   tr("Modell %1: max. Betttemp %2 °C unrealistisch (> %3 °C)")
                        .arg(m.modelId).arg(m.maxBedTempC).arg(kMaxBedTempPlausibleC));
     }
     validatePrinters(error);
     validateJobs(error);
     if (error == 0)
-        log(LogEntry::System, QStringLiteral("Plausibilitätsprüfung: keine Auffälligkeiten (%1 Drucker, %2 Aufträge)")
+        log(LogEntry::System, tr("Plausibilitätsprüfung: keine Auffälligkeiten (%1 Drucker, %2 Aufträge)")
                    .arg(m_printers.size()).arg(m_auftraege.size()));
 }
 
@@ -245,7 +245,7 @@ void DataStore::checkDuplicateIds()
         for (const auto &id : ids) {
             if (seen.contains(id))
                 log(LogEntry::Validation,
-                       QStringLiteral("%1: Duplikat-ID „%2“ mehrfach vorhanden").arg(datei, id));
+                       tr("%1: Duplikat-ID „%2“ mehrfach vorhanden").arg(datei, id));
             seen.insert(id);
         }
     };
@@ -273,23 +273,23 @@ void DataStore::validatePrinters(int &error)
     for (const auto &d : m_printers) {
         if (!allowedStatus.contains(d.status))
             log(LogEntry::Validation,
-                   QStringLiteral("Drucker %1 hat ungültigen Status „%2“ (erlaubt: bereit/druckt/wartung/defekt)")
-                       .arg(d.printerId, d.status.isEmpty() ? QStringLiteral("(leer)") : d.status));
+                   tr("Drucker %1 hat ungültigen Status „%2“ (erlaubt: bereit/druckt/wartung/defekt)")
+                       .arg(d.printerId, d.status.isEmpty() ? tr("(leer)") : d.status));
         if (!m_modelMap.contains(d.modelId)) {
             log(LogEntry::Validation,
-                   QStringLiteral("Drucker %1 verweist auf unbekanntes Modell %2").arg(d.printerId, d.modelId));
+                   tr("Drucker %1 verweist auf unbekanntes Modell %2").arg(d.printerId, d.modelId));
             ++error;
         }
         if (d.operatingHours < 0)
             log(LogEntry::Validation,
-                   QStringLiteral("Drucker %1: negative Betriebsstunden (%2)").arg(d.printerId).arg(d.operatingHours));
+                   tr("Drucker %1: negative Betriebsstunden (%2)").arg(d.printerId).arg(d.operatingHours));
         if (d.nozzleMm < kNozzleMmMin || d.nozzleMm > kNozzleMmMax)
             log(LogEntry::Validation,
-                   QStringLiteral("Drucker %1: Düse %2 mm außerhalb des plausiblen Bereichs %3–%4 mm")
+                   tr("Drucker %1: Düse %2 mm außerhalb des plausiblen Bereichs %3–%4 mm")
                        .arg(d.printerId).arg(d.nozzleMm).arg(kNozzleMmMin).arg(kNozzleMmMax));
         if (d.pidKp < 0 || d.pidKi < 0 || d.pidKd < 0)
             log(LogEntry::Validation,
-                   QStringLiteral("Drucker %1: negativer PID-Wert (Kp=%2 Ki=%3 Kd=%4) – Regler würde destabilisieren")
+                   tr("Drucker %1: negativer PID-Wert (Kp=%2 Ki=%3 Kd=%4) – Regler würde destabilisieren")
                        .arg(d.printerId).arg(d.pidKp).arg(d.pidKi).arg(d.pidKd));
     }
 }
@@ -301,16 +301,16 @@ void DataStore::validateJobs(int &error)
     for (const auto &a : m_auftraege) {
         if (!allowedResults.contains(a.jobResult))
             log(LogEntry::Validation,
-                   QStringLiteral("Auftrag %1 hat ungültiges Ergebnis „%2“ (erlaubt: erfolgreich/abgebrochen/fehlgeschlagen/ausstehend)")
+                   tr("Auftrag %1 hat ungültiges Ergebnis „%2“ (erlaubt: erfolgreich/abgebrochen/fehlgeschlagen/ausstehend)")
                        .arg(a.jobId, a.jobResult), a.jobId);
         if (!m_printerMap.contains(a.printerId)) {
             log(LogEntry::Validation,
-                   QStringLiteral("Auftrag %1 verweist auf unbekannten Drucker %2").arg(a.jobId, a.printerId), a.jobId);
+                   tr("Auftrag %1 verweist auf unbekannten Drucker %2").arg(a.jobId, a.printerId), a.jobId);
             ++error;
         }
         if (!m_materialMap.contains(a.materialId)) {
             log(LogEntry::Validation,
-                   QStringLiteral("Auftrag %1 verweist auf unbekanntes Material %2").arg(a.jobId, a.materialId), a.jobId);
+                   tr("Auftrag %1 verweist auf unbekanntes Material %2").arg(a.jobId, a.materialId), a.jobId);
             ++error;
         } else if (const Printer *d = m_printerMap.value(a.printerId, nullptr)) {
             const DeviceModel *m = m_modelMap.value(d->modelId, nullptr);
@@ -318,11 +318,11 @@ void DataStore::validateJobs(int &error)
             if (m && mat) {
                 if (mat->nozzleTempC > m->maxNozzleTempC)
                     log(LogEntry::Validation,
-                           QStringLiteral("Auftrag %1: Materialtemperatur %2 °C > max. Düsentemp %3 °C (Modell %4)")
+                           tr("Auftrag %1: Materialtemperatur %2 °C > max. Düsentemp %3 °C (Modell %4)")
                                .arg(a.jobId).arg(mat->nozzleTempC).arg(m->maxNozzleTempC).arg(m->description), a.jobId);
                 if (mat->bedTempC > m->maxBedTempC)
                     log(LogEntry::Validation,
-                           QStringLiteral("Auftrag %1: Betttemperatur %2 °C > max. Betttemp %3 °C (Modell %4)")
+                           tr("Auftrag %1: Betttemperatur %2 °C > max. Betttemp %3 °C (Modell %4)")
                                .arg(a.jobId).arg(mat->bedTempC).arg(m->maxBedTempC).arg(m->description), a.jobId);
             }
         }
@@ -349,7 +349,7 @@ bool DataStore::exportCsv(const QString &folder, QString *errorOut) const
             CsvIo::formatDateTime(a.ende), QString::number(a.plannedMinutes), QString::number(a.plannedFilamentG),
             a.jobResult, a.errorCode, a.note});
     if (!writeRows("auftraege_out.csv", jobRows)) return false;
-    log(LogEntry::System, QStringLiteral("CSV-Export nach %1 geschrieben (drucker_out.csv, auftraege_out.csv)").arg(folder));
+    log(LogEntry::System, tr("CSV-Export nach %1 geschrieben (drucker_out.csv, auftraege_out.csv)").arg(folder));
     return true;
 }
 
@@ -370,19 +370,19 @@ bool DataStore::exportSqlite(const QString &dbPath, QString *errorOut) const
     auto execChecked = [&](const QString &sql) {
         if (!q.exec(sql)) {
             ++error;
-            log(LogEntry::File, QStringLiteral("SQLite-Export: SQL fehlgeschlagen: %1 (%2)")
+            log(LogEntry::File, tr("SQLite-Export: SQL fehlgeschlagen: %1 (%2)")
                        .arg(sql, q.lastError().text()));
         }
     };
     QSet<QString> seen;
     auto insertRow = [&](const QString &table, const QString &id) {
         if (seen.contains(id))
-            log(LogEntry::Validation, QStringLiteral("SQLite-Export: Duplikat-ID „%1“ in %2 – letzter Eintrag gewinnt (INSERT OR REPLACE, konsistent zur Map)")
+            log(LogEntry::Validation, tr("SQLite-Export: Duplikat-ID „%1“ in %2 – letzter Eintrag gewinnt (INSERT OR REPLACE, konsistent zur Map)")
                        .arg(id, table));
         seen.insert(id);
         if (!q.exec()) {
             ++error;
-            log(LogEntry::File, QStringLiteral("SQLite-Export: Datensatz %1 „%2“ wurde verworfen: %3")
+            log(LogEntry::File, tr("SQLite-Export: Datensatz %1 „%2“ wurde verworfen: %3")
                        .arg(table, id, q.lastError().text()));
         }
     };
@@ -453,12 +453,12 @@ bool DataStore::exportSqlite(const QString &dbPath, QString *errorOut) const
     db = QSqlDatabase();
     QSqlDatabase::removeDatabase(QStringLiteral("export"));
     if (error > 0) {
-        if (errorOut) *errorOut = QStringLiteral("%1 SQL-Anweisung(en) fehlgeschlagen – betroffene Datensaetze siehe Log").arg(error);
-        log(LogEntry::File, QStringLiteral("SQLite-Export nach %1 unvollstaendig: %2 Anweisung(en) fehlgeschlagen (verworfene Datensaetze siehe Log)")
+        if (errorOut) *errorOut = tr("%1 SQL-Anweisung(en) fehlgeschlagen – betroffene Datensaetze siehe Log").arg(error);
+        log(LogEntry::File, tr("SQLite-Export nach %1 unvollstaendig: %2 Anweisung(en) fehlgeschlagen (verworfene Datensaetze siehe Log)")
                    .arg(dbPath).arg(error));
         return false;
     }
-    log(LogEntry::System, QStringLiteral("SQLite-Export nach %1 geschrieben (inkl. modelle/materialien/wartungen)").arg(dbPath));
+    log(LogEntry::System, tr("SQLite-Export nach %1 geschrieben (inkl. modelle/materialien/wartungen)").arg(dbPath));
     return true;
 }
 
@@ -473,7 +473,7 @@ bool DataStore::importSqlite(const QString &dbPath)
     QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("import"));
     db.setDatabaseName(dbPath);
     if (!db.open()) {
-        log(LogEntry::File, QStringLiteral("SQLite-Import fehlgeschlagen: %1").arg(db.lastError().text()));
+        log(LogEntry::File, tr("SQLite-Import fehlgeschlagen: %1").arg(db.lastError().text()));
         db = QSqlDatabase();
         QSqlDatabase::removeDatabase(QStringLiteral("import"));
         return false;
@@ -481,7 +481,7 @@ bool DataStore::importSqlite(const QString &dbPath)
     QSqlQuery q(db);
 
     if (!hasTable(q, QStringLiteral("drucker")) || !hasTable(q, QStringLiteral("auftraege"))) {
-        log(LogEntry::File, QStringLiteral("SQLite-Import abgelehnt: Pflicht-Tabelle drucker/auftraege fehlt in %1").arg(dbPath));
+        log(LogEntry::File, tr("SQLite-Import abgelehnt: Pflicht-Tabelle drucker/auftraege fehlt in %1").arg(dbPath));
         q = QSqlQuery();
         db.close();
         db = QSqlDatabase();
@@ -501,7 +501,7 @@ bool DataStore::importSqlite(const QString &dbPath)
         if (seen.contains(id)) {
             for (auto &x : liste)
                 if (idVon(x) == id) { x = eintrag; break; }
-            log(LogEntry::Validation, QStringLiteral("SQLite-Import: Duplikat-ID „%1“ in Tabelle %2 – letzter Eintrag gewinnt (konsistent zu Export/Map)")
+            log(LogEntry::Validation, tr("SQLite-Import: Duplikat-ID „%1“ in Tabelle %2 – letzter Eintrag gewinnt (konsistent zu Export/Map)")
                        .arg(id, table));
         } else {
             seen.insert(id);
@@ -584,7 +584,7 @@ bool DataStore::importSqlite(const QString &dbPath)
     for (const auto &d : m_printers) m_printerMap.insert(d.printerId, &d);
 
     validateConsistency();
-    log(LogEntry::System, QStringLiteral("SQLite-Import aus %1: %2 Drucker, %3 Aufträge, %4 Modelle, %5 Materialien, %6 Wartungen")
+    log(LogEntry::System, tr("SQLite-Import aus %1: %2 Drucker, %3 Aufträge, %4 Modelle, %5 Materialien, %6 Wartungen")
                .arg(dbPath).arg(m_printers.size()).arg(m_auftraege.size())
                .arg(m_models.size()).arg(m_materialien.size()).arg(m_maintenances.size()));
     emit logChanged();
@@ -610,7 +610,7 @@ bool DataStore::updatePrinter(const Printer &d)
         if (x.printerId == d.printerId) {
             x = d;
             m_printerMap.insert(d.printerId, &x);
-            log(LogEntry::System, QStringLiteral("Stammdaten geändert: Drucker %1 (Status=%2, Standort=%3)")
+            log(LogEntry::System, tr("Stammdaten geändert: Drucker %1 (Status=%2, Standort=%3)")
                        .arg(d.printerId, d.status, d.location));
             emit logChanged();
             return true;
@@ -630,6 +630,30 @@ void DataStore::log(LogEntry::Category category, const QString &message, const Q
     if (m_log.size() > kMaxLogEntries)
         m_log.erase(m_log.begin(), m_log.begin() + (m_log.size() - kMaxLogEntries));
     const_cast<DataStore*>(this)->logChanged();
+}
+
+// Neuester Datenstand = letztes Auftragsende (sonst aktuelles Datum)
+static QDateTime neuesteDatenZeit(const QList<Job> &jobs)
+{
+    QDateTime ref = QDateTime::currentDateTime();
+    for (const auto &a : jobs) {
+        const QDateTime e = a.ende.isValid() ? a.ende : a.start;
+        if (e.isValid() && e > ref) ref = e;
+    }
+    return ref;
+}
+
+double DataStore::hoursSinceLastMaintenance(const QString &printerId) const
+{
+    // letztes Wartungsdatum dieses Druckers
+    QDate last;
+    for (const auto &w : m_maintenances)
+        if (w.printerId == printerId && w.date.isValid() && (!last.isValid() || w.date > last))
+            last = w.date;
+    if (!last.isValid())
+        return -1.0;   // nie gewartet
+    const qint64 secs = QDateTime(last, QTime(0, 0)).secsTo(neuesteDatenZeit(m_auftraege));
+    return qMax(0.0, double(secs) / 3600.0);
 }
 
 double DataStore::successRateOfPrinter(const QString &printerId) const

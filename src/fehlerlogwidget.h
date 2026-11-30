@@ -9,6 +9,7 @@ class ErrorLogWidget : public QWidget {
     Q_OBJECT
 public:
     explicit ErrorLogWidget(DataStore *store, QWidget *parent = nullptr);
+    void retranslateUi();
 private:
     DataStore *m_store;
     LogModel *m_model;

@@ -15,13 +15,29 @@ class LoginDialog : public QDialog {
     Q_OBJECT
 public:
     explicit LoginDialog(QWidget *parent = nullptr);
+    static bool loginAtStartup();   // Anmeldung beim App-Start (Wiederholung bis Erfolg/Abbruch)
     Auth::Role selectedRole() const;
     QString name() const;
     QString password() const;
 private:
-    QComboBox *m_role;
+    QComboBox *m_role;       // nur Bootstrap ohne Account-Datei (Legacy-Passwoerter)
     QLineEdit *m_name;
     QLineEdit *m_password;
+};
+
+// Account anlegen (erster Account = admin, danach nur als admin moeglich)
+class CreateAccountDialog : public QDialog {
+    Q_OBJECT
+public:
+    explicit CreateAccountDialog(QWidget *parent = nullptr);
+    QString userName() const;
+    QString password() const;
+    Auth::Role role() const;
+    bool eingabenGueltig() const { return m_valid; }
+private:
+    QLineEdit *m_user, *m_pw, *m_pw2;
+    QComboBox *m_role;
+    bool m_valid = false;
 };
 
 class PrinterDetailDialog : public QDialog {
@@ -48,7 +64,7 @@ class PrinterEditDialog : public QDialog {
     Q_OBJECT
 public:
     PrinterEditDialog(const Printer &d, QWidget *parent = nullptr);
-    Printer editedPrinter() const;
+    Printer editedPrinter();
     bool eingabenGueltig() const { return m_gueltig; }
 private:
     QString m_printerId;

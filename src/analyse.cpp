@@ -39,7 +39,7 @@ ErrorDetection::Findings ErrorDetection::detectFaults(const PrintLog &p, const C
         const double anfang = p.printPhase[n / 4].extruderCurrentA;
         const double ende = p.printPhase[n - 1].extruderCurrentA;
         if (ende > anfang * kCurrentRiseFactor && ende - anfang > kCurrentRiseAbsA)
-            b.errorPatterns.append(QStringLiteral("Düse vermutlich verstopft (steigender Extruderstrom)"));
+            b.errorPatterns.append(tr("Düse vermutlich verstopft (steigender Extruderstrom)"));
     }
 
     if (p.heatUp.size() >= 30) {
@@ -53,7 +53,7 @@ ErrorDetection::Findings ErrorDetection::detectFaults(const PrintLog &p, const C
             rise = p.heatUp[i].nozzleActualC - p.heatUp[i0].nozzleActualC;
         }
         if (volleLeistung && rise < kHeaterMinRiseK)
-            b.errorPatterns.append(QStringLiteral("Heizung vermutlich ausgefallen (volle Leistung ohne Temperaturanstieg)"));
+            b.errorPatterns.append(tr("Heizung vermutlich ausgefallen (volle Leistung ohne Temperaturanstieg)"));
     }
 
     if (p.printPhase.size() >= 20) {
@@ -61,11 +61,11 @@ ErrorDetection::Findings ErrorDetection::detectFaults(const PrintLog &p, const C
         for (int i = 2; i < p.printPhase.size(); ++i)
             noise += qAbs(p.printPhase[i].nozzleActualC - p.printPhase[i - 1].nozzleActualC);
         if (noise / (p.printPhase.size() - 2) > kSensorNoiseK)
-            b.errorPatterns.append(QStringLiteral("Temperaturfühler verrauscht (starkes Messrauschen)"));
+            b.errorPatterns.append(tr("Temperaturfühler verrauscht (starkes Messrauschen)"));
     }
 
     if (material && qAbs(p.bedTargetC - material->bedTempC) > kBedDeviationK)
-        b.errorPatterns.append(QStringLiteral("Betttemperatur weicht stark von Materialempfehlung ab (%1 vs. %2 °C)")
+        b.errorPatterns.append(tr("Betttemperatur weicht stark von Materialempfehlung ab (%1 vs. %2 °C)")
                                .arg(p.bedTargetC).arg(material->bedTempC));
     return b;
 }
@@ -91,17 +91,28 @@ QList<Planning::Assignment> Planning::assignJobsGreedy(const QList<Job> &pending
 {
     QList<Assignment> out;
 
+    // Belegung je Drucker: fruehestens startTime, sonst Ende des letzten Jobs
+    // bzw. Ende der letzten Wartung. Ein gerade laufender Job () ohne
+    // Endzeit blockiert bis start + geplante Dauer.
     QHash<QString, QDateTime> freiAb;
-    for (const auto &d : printer)
+    QHash<QString, QString> status;
+    for (const auto &d : printer) {
         freiAb.insert(d.printerId, startTime);
+        status.insert(d.printerId, d.status);
+    }
     for (const auto &a : store.auftraege()) {
-        if (a.jobResult == QLatin1String("ausstehend") || !a.ende.isValid()) continue;
         auto it = freiAb.find(a.printerId);
-        if (it != freiAb.end() && a.ende > it.value())
-            it.value() = a.ende;
+        if (it == freiAb.end() || !a.start.isValid()) continue;
+        // laufend: Job auf einem "druckt"-Drucker (auch als ausstehend markiert)
+        const bool running = status.value(a.printerId) == QLatin1String("druckt");
+        if (a.jobResult == QLatin1String("ausstehend") && !running) continue;
+        QDateTime busyBis = a.ende;
+        if (!busyBis.isValid())
+            busyBis = a.start.addSecs(qint64(a.plannedMinutes * 60));   // ohne Ende: start + Soll-Dauer
+        if (busyBis > it.value())
+            it.value() = busyBis;
     }
     for (const auto &w : store.maintenances()) {
-
         const QDateTime barEnd = QDateTime(w.date, QTime(0, 0)).addSecs(qint64(w.durationMin * 60));
         auto it = freiAb.find(w.printerId);
         if (it != freiAb.end() && barEnd > it.value())
@@ -117,16 +128,21 @@ QList<Planning::Assignment> Planning::assignJobsGreedy(const QList<Job> &pending
         QString bestId;
         QDateTime bestFertig;
         for (const auto &d : printer) {
-            if (d.status != QLatin1String("bereit")) continue;
+            // Drucker muss prinzipiell verfuegbar sein:  oder 
+            // ( wird ueber freiAb automatisch erst nach dem laufenden Job frei)
+            if (d.status != QLatin1String("bereit") && d.status != QLatin1String("druckt"))
+                continue;
             const DeviceModel *m = store.model(d.modelId);
             if (!m || !mat) continue;
+            // Job muss auf dem Drucker druckbar sein: Materialtemperaturen
+            // duerfen die Modell-Maxima nicht ueberschreiten
             if (mat->nozzleTempC > m->maxNozzleTempC || mat->bedTempC > m->maxBedTempC)
                 continue;
-            const QDateTime von = freiAb.value(d.printerId);
-            const QDateTime bis = von.addSecs(qint64(a.plannedMinutes * 60));
-            if (bestId.isEmpty() || bis < bestFertig) {
+            const QDateTime from = freiAb.value(d.printerId);
+            const QDateTime to = from.addSecs(qint64(a.plannedMinutes * 60));
+            if (bestId.isEmpty() || to < bestFertig) {
                 bestId = d.printerId;
-                bestFertig = bis;
+                bestFertig = to;
             }
         }
         if (!bestId.isEmpty()) {

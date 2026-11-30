@@ -4,6 +4,10 @@
 #include <QApplication>
 #include <QTabWidget>
 #include <QTableView>
+#include <QHeaderView>
+#include <QStandardItemModel>
+#include <QScrollBar>
+#include <QVBoxLayout>
 #include <QSplitter>
 #include <QLineEdit>
 #include <QComboBox>
@@ -14,6 +18,7 @@
 #include "regelguete.h"
 #include "dialogs.h"
 #include "plotwidget.h"
+#include "theme.h"
 #include "ganttwidget.h"
 #include "analyse.h"
 #include "auth.h"
@@ -54,7 +59,11 @@ private slots:
     void partsSplitterMovable();
     void fullscreenViaFKey();
     void ganttRenders();
+    void ganttShowsAllRows();
     void themeColorsBothModes();
+    void printerListMaintenanceHoursColumn();
+    void listsHaveNoRowHeaderColumn();
+    void listBorderOverScrollbarBothModes();
     void tabSurvivesUiRebuild();
     void sortingWithDuplicatesCrashFree();
     void protocolVisibleWithoutLogin();
@@ -63,9 +72,8 @@ private slots:
     void languageSwitchComplete();
     void enModeNoGermanFallbacks();
     void plotLegendTranslated();
+    void plotTextsEnglishInEnMode();
     void singleClickUpdatesProtocol();
-    void adaptiveTimeScaleTested();
-    void adaptiveToggleAxis();
 
     void pidDialogRankingAndFit();
     void maintenanceTableInDetailDialog();
@@ -440,11 +448,40 @@ void TestGui::themeColorsBothModes()
     if (!theme->isChecked()) theme->trigger();
     QVERIFY(theme->isChecked());
     QString sheet = qApp->styleSheet();
-    QVERIFY(sheet.contains(QStringLiteral("#202B39")));
-    QVERIFY(sheet.contains(QStringLiteral("#4A7DFF")));
-    QVERIFY(sheet.contains(QStringLiteral("#E6ECF3")));
+    QVERIFY(sheet.contains(QStringLiteral("#0D1117")));
+    QVERIFY(sheet.contains(QStringLiteral("#58A6FF")));
+    QVERIFY(sheet.contains(QStringLiteral("#C9D1D9")));
     QVERIFY(sheet.contains(QStringLiteral("QComboBox QAbstractItemView")));
     QVERIFY(sheet.contains(QStringLiteral("QScrollBar::handle")));
+    QVERIFY(sheet.contains(QStringLiteral("QListWidget")));   // Rangliste im PID-Dialog darf nicht hell bleiben
+
+    // echtes Rendering: Hintergrund des Hauptfensters muss im Darkmode dunkel sein
+    w->resize(900, 600);
+    QTest::qWait(20);
+    const QImage img = w->grab().toImage();
+    const QColor bg = img.pixelColor(img.width() / 2, img.height() - 5);   // Statusbereich unten
+    QVERIFY2(bg.lightness() < 100, qPrintable(QStringLiteral("Hintergrund zu hell: %1").arg(bg.name())));
+
+    // linke obere Ecke jeder Tabelle (QTableCornerButton) darf nicht hell bleiben
+    QVERIFY(sheet.contains(QStringLiteral("QTableCornerButton")));
+    QVERIFY(sheet.contains(QStringLiteral("border-radius: %1px").arg(uiCornerRadius())));   // Eckenradius skaliert mit der Monitor-Aufloesung
+    QVERIFY(sheet.contains(QStringLiteral("qproperty-drawBase: false")));   // keine Linie oben im Tab-Bar
+    QVERIFY(sheet.contains(QStringLiteral("QComboBox::drop-down")));          // Dropdown-Pfeil mit runden Ecken
+    QVERIFY(sheet.contains(QStringLiteral("QComboBox::down-arrow")));   // Dropdown-Pfeil sichtbar
+    QVERIFY(sheet.contains(QStringLiteral("url(:/icons/dropdown-arrow.svg)")));
+    QVERIFY(QFile::exists(QStringLiteral(":/icons/dropdown-arrow.svg")));  // Ressource kompiliert
+    QVERIFY(sheet.contains(QStringLiteral("QComboBoxPrivateContainer { border: none; background: transparent;")));  // kein eckiger Rahmen hinter dem Popup
+    QVERIFY(sheet.contains(QStringLiteral("QTableView::item:focus, QListWidget::item:focus { border: none; outline: none; }")));  // kein Fokus- in Zellen
+    QVERIFY(sheet.contains(QStringLiteral("border-top-right-radius: %1px").arg(uiCornerRadius())));
+    for (auto *view : w->findChildren<QTableView*>()) {
+        view->resize(400, 300);
+        QTest::qWait(10);
+        const QImage vi = view->grab().toImage();
+        const QColor corner = vi.pixelColor(2, 2);
+        // Ecke muss Rahmenfarbe sein (Overlay), nicht Fenster-Hintergrund (#0D1117, lightness ~15)
+        QVERIFY2(corner.lightness() > 20,   // Eckenkerbe = Surface (#161B22, ~24), nicht Fenster-HG (~15)
+                 qPrintable(QStringLiteral("Tabellen-Ecke ist Fenster-HG: %1").arg(corner.name())));
+    }
 
     for (auto *p : w->findChildren<PlotWidget*>())
         QCOMPARE(p->chart()->theme(), QChart::ChartThemeDark);
@@ -452,9 +489,9 @@ void TestGui::themeColorsBothModes()
     theme->trigger();
     QVERIFY(!theme->isChecked());
     sheet = qApp->styleSheet();
-    QVERIFY(sheet.contains(QStringLiteral("#D9DFE7")));
-    QVERIFY(sheet.contains(QStringLiteral("#001065")));
-    QVERIFY(sheet.contains(QStringLiteral("#1C2733")));
+    QVERIFY(sheet.contains(QStringLiteral("#F6F8FA")));
+    QVERIFY(sheet.contains(QStringLiteral("#0969DA")));
+    QVERIFY(sheet.contains(QStringLiteral("#1F2328")));
     for (auto *p : w->findChildren<PlotWidget*>())
         QCOMPARE(p->chart()->theme(), QChart::ChartThemeLight);
 }
@@ -656,9 +693,18 @@ void TestGui::languageSwitchComplete()
     bool deutschBleibt = false;
     for (int i = 0; i < amodel->rowCount(); ++i) {
         const QString e = amodel->data(amodel->index(i, JobModel::ColResult), Qt::DisplayRole).toString();
-        if (e == QLatin1String("erfolgreich") || e == QLatin1String("ausstehend")) deutschBleibt = true;
+        if (e == QLatin1String("successful") || e == QLatin1String("pending")) deutschBleibt = true;
     }
     QVERIFY(deutschBleibt);
+    // Job-Namen (Bauteil) bleiben bewusst deutsch (Daten), nur UI-Texte werden uebersetzt
+    {
+        bool nameBleibtDeutsch = false;
+        for (int i = 0; i < amodel->rowCount(); ++i) {
+            const QString b = amodel->data(amodel->index(i, JobModel::ColPart), Qt::DisplayRole).toString();
+            if (!b.isEmpty() && b == amodel->jobAtRow(i)->part) nameBleibtDeutsch = true;
+        }
+        QVERIFY(nameBleibtDeutsch);
+    }
 
     sprachAktion()->trigger();
     tabs = w->findChild<QTabWidget*>();
@@ -738,21 +784,47 @@ void TestGui::enModeNoGermanFallbacks()
     QStringList dialogLabels;
     for (auto *l : dlg.findChildren<QLabel*>()) dialogLabels << l->text();
     QVERIFY(dialogLabels.contains(QStringLiteral("Password:")));
-    QVERIFY(dialogLabels.contains(QStringLiteral("Role:")));
+    QVERIFY(dialogLabels.contains(QStringLiteral("Role")) || dialogLabels.filter(QStringLiteral("Role")).size() >= 1);
     QVERIFY(!dialogLabels.contains(QString::fromUtf8("Passwort:")));
 
     QCOMPARE(QCoreApplication::translate("MainWindow", "Anmeldung"), QStringLiteral("Login"));
     QCOMPARE(QCoreApplication::translate("MainWindow", "Fehlgeschlagene Anmeldung (falsches Passwort)"),
              QStringLiteral("Failed login (wrong password)"));
-    QCOMPARE(QCoreApplication::translate("MainWindow", "Falsches Passwort für die gewählte Rolle."),
-             QStringLiteral("Wrong password for the selected role."));
-    QCOMPARE(QCoreApplication::translate("MainWindow", "Anmeldung fehlgeschlagen: falsches Passwort."),
-             QStringLiteral("Login failed: wrong password."));
+    QCOMPARE(QCoreApplication::translate("MainWindow", "Unbekannter Benutzername oder falsches Passwort."),
+             QStringLiteral("Unknown username or wrong password."));
+    QCOMPARE(QCoreApplication::translate("MainWindow", "Anmeldung fehlgeschlagen."),
+             QStringLiteral("Login failed."));
     QCOMPARE(QCoreApplication::translate("PrinterWidget", "Ungültige Eingabe"),
              QStringLiteral("Invalid input"));
     QCOMPARE(QCoreApplication::translate("PrinterWidget",
              "PID-Werte müssen gültige Zahlen sein. Änderung verworfen."),
              QStringLiteral("PID values must be valid numbers. Change discarded."));
+
+    // Daten-/Protokoll-/Analyse-Meldungen (Fehlerlog, MessageBoxen) im EN-Modus englisch
+    QCOMPARE(QCoreApplication::translate("DataStore", "zu wenige Spalten (%1)"),
+             QStringLiteral("too few columns (%1)"));
+    QCOMPARE(QCoreApplication::translate("DataStore", "Drucker %1 verweist auf unbekanntes Modell %2"),
+             QStringLiteral("Printer %1 references unknown model %2"));
+    QCOMPARE(QCoreApplication::translate("DataStore", "Plausibilitätsprüfung: keine Auffälligkeiten (%1 Drucker, %2 Aufträge)"),
+             QStringLiteral("Plausibility check: no anomalies (%1 printers, %2 jobs)"));
+    QCOMPARE(QCoreApplication::translate("ProtocolLoader", "Protokoll enthält keine Aufheizphase: %1"),
+             QStringLiteral("Protocol contains no heat-up phase: %1"));
+    QCOMPARE(QCoreApplication::translate("CsvIo", "Datei nicht lesbar: %1"),
+             QStringLiteral("File not readable: %1"));
+    QCOMPARE(QCoreApplication::translate("ErrorDetection", "Heizung vermutlich ausgefallen (volle Leistung ohne Temperaturanstieg)"),
+             QStringLiteral("Heater presumably failed (full power without temperature rise)"));
+    QCOMPARE(QCoreApplication::translate("ControlQualityCalculator", "Nicht ausgeregelt (nie dauerhaft im ±2-K-Band)"),
+             QStringLiteral("Not settled (never permanently within the ±2 K band)"));
+    // Rollennamen in Status-/Log-Meldungen
+    QCOMPARE(QCoreApplication::translate("MainWindow", "technik"), QStringLiteral("engineer"));
+    QCOMPARE(QCoreApplication::translate("MainWindow", "bediener"), QStringLiteral("operator"));
+    // Frueher als "Identitaets-Uebersetzung" stehengebliebene Fenstertexte
+    QCOMPARE(QCoreApplication::translate("QObject", "Kein Datenordner gefunden - bitte über Datei > Datenordner wählen angeben."),
+             QStringLiteral("No data folder found - please select one via File > Choose data folder."));
+    QCOMPARE(QCoreApplication::translate("PartsWidget", "<br><i>Kein Protokoll verfügbar: %1</i>"),
+             QStringLiteral("<br><i>No protocol available: %1</i>"));
+    QCOMPARE(QCoreApplication::translate("PrinterDetailDialog", "<br>Bauraum: %1×%2×%3 mm | max. Düse %4 °C | max. Bett %5 °C"),
+             QStringLiteral("<br>Build volume: %1×%2×%3 mm | max. nozzle %4 °C | max. bed %5 °C"));
 
     const QStringList deutscheFallbacks = {
         QString::fromUtf8("Filter zurücksetzen"), QString::fromUtf8("Vollbild"),
@@ -834,6 +906,122 @@ void TestGui::plotLegendTranslated()
     w->menuBar()->actions().at(1)->menu()->actions().last()->trigger();
 }
 
+// Im EN-Modus muessen ALLE Plot-Oberflaechen englische Woerter zeigen:
+// Protokoll-Plot (Teile-Tab), Verbrauchs-Chart (Material-Tab) und der
+// PID-Simulations-Plot inklusive Rangliste und Ergebnis-Label.
+void TestGui::plotTextsEnglishInEnMode()
+{
+    auto *tabs = w->findChild<QTabWidget*>();
+    QVERIFY(tabs);
+    auto *langAction = w->menuBar()->actions().at(1)->menu()->actions().last();
+    const bool initialEnglish = tabs->tabText(0) == QStringLiteral("Printers");
+    if (!initialEnglish)
+        langAction->trigger();
+    tabs = w->findChild<QTabWidget*>();
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Printers"));
+
+    // 1) Teile-Tab: Protokoll-Plot (Seriennamen und Achsentitel englisch)
+    auto *tab1 = tabs->widget(1);
+    auto *plot = tab1->findChild<PlotWidget*>();
+    auto *view = tab1->findChild<QTableView*>();
+    QVERIFY(plot);
+    QVERIFY(view);
+    auto *model = static_cast<JobModel*>(view->model());
+    // Protokoll-Plot fuellen: Auftraege anklicken, bis einer rendert
+    // (Protokolle werden im Hintergrund geladen)
+    for (int row = 0; row < model->rowCount() && plot->chart()->series().isEmpty(); ++row) {
+        const auto *a = model->jobAtRow(row);
+        if (!a || a->jobResult == QLatin1String("ausstehend") || !a->ende.isValid())
+            continue;
+        emit view->clicked(model->index(row, 0));
+        for (int i = 0; i < 40 && plot->chart()->series().isEmpty(); ++i)
+            QTest::qWait(25);
+    }
+    QVERIFY2(!plot->chart()->series().isEmpty(), "Protokoll-Plot nicht zustande gekommen");
+    QStringList names;
+    for (auto *s : plot->chart()->series())
+        names << s->name();
+    QVERIFY2(names.contains(QStringLiteral("Nozzle temperature")),
+             "Protokoll-Legende nicht englisch");
+    QVERIFY2(names.contains(QStringLiteral("Bed temperature")),
+             "Protokoll-Legende nicht englisch");
+    // erlaubte Seriennamen sind vollstaendig bekannt: keine deutschen Begriffe
+    for (const QString &n : names) {
+        const bool ok = n == QStringLiteral("Nozzle temperature")
+                     || n == QStringLiteral("Bed temperature")
+                     || n == QStringLiteral("Pause")
+                     || n == QStringLiteral("Resume")
+                     || n == QStringLiteral("Abort");
+        QVERIFY2(ok, qPrintable(QStringLiteral("Deutscher/unbekannter Serienname: '%1'").arg(n)));
+    }
+    for (auto *ax : plot->chart()->axes()) {
+        const QString expected = ax->orientation() == Qt::Horizontal
+            ? QStringLiteral("Time [min]") : QString::fromUtf8("Temperature [°C]");
+        QVERIFY2(ax->titleText() == expected,
+                 qPrintable(QStringLiteral("Achsentitel '%1' statt '%2'")
+                                .arg(ax->titleText(), expected)));
+    }
+
+    // 2) Material-Tab: Charttitel, Serienname und Achsentitel englisch
+    auto *matChart = tabs->widget(2)->findChild<QChartView*>();
+    QVERIFY(matChart);
+    QVERIFY2(matChart->chart()->title()
+                 == QStringLiteral("Consumption in 6-hour intervals (successful prints)"),
+             "Charttitel Material-Tab nicht englisch");
+    QVERIFY(!matChart->chart()->series().isEmpty());
+    QVERIFY2(matChart->chart()->series().first()->name() == QStringLiteral("Filament [kg]"),
+             "Serienname Material-Chart nicht englisch");
+    for (auto *ax : matChart->chart()->axes()) {
+        const QString expected = ax->orientation() == Qt::Horizontal
+            ? QStringLiteral("Day") : QStringLiteral("Filament [kg]");
+        QVERIFY2(ax->titleText() == expected,
+                 qPrintable(QStringLiteral("Achsentitel '%1' statt '%2'")
+                                .arg(ax->titleText(), expected)));
+    }
+
+    // 3) PID-Dialog: Plot-Legende, Achsen, Rangliste und Ergebnis englisch
+    const Printer *d = w->store()->printer(QStringLiteral("D025"));
+    QVERIFY(d);
+    PidSimDialog dlg(*d, w->store(), w->loader(), w);
+    dlg.show();
+    QTest::qWait(30);
+    auto *dlgPlot = dlg.findChild<PlotWidget*>();
+    QVERIFY(dlgPlot);
+    QVERIFY(dlgPlot->chart()->series().size() >= 2);
+    QVERIFY2(dlgPlot->chart()->series().first()->name().startsWith(QStringLiteral("Rank 1:")),
+             "Rang-Kurven im PID-Plot nicht englisch");
+    QStringList pidNames;
+    for (auto *s : dlgPlot->chart()->series())
+        pidNames << s->name();
+    QVERIFY2(pidNames.contains(QStringLiteral("Manipulated variable u [%] (rank 1)")),
+             "Stellgroessen-Kurve im PID-Plot nicht englisch");
+    QVERIFY2(!pidNames.join(QLatin1Char('|')).contains(QString::fromUtf8("Rang")),
+             "Deutscher Begriff im PID-Plot");
+    for (auto *ax : dlgPlot->chart()->axes()) {
+        const QString expected = ax->orientation() == Qt::Horizontal
+            ? QStringLiteral("Time [min]") : QString::fromUtf8("Temperature [°C] / u [%]");
+        QVERIFY2(ax->titleText() == expected,
+                 qPrintable(QStringLiteral("Achsentitel '%1' statt '%2'")
+                                .arg(ax->titleText(), expected)));
+    }
+    auto *ranking = dlg.findChild<QListWidget*>();
+    QVERIFY(ranking);
+    QVERIFY(ranking->count() > 0);
+    QVERIFY2(ranking->item(0)->text().contains(QStringLiteral("settling time")),
+             "Rangliste im PID-Dialog nicht englisch");
+    QVERIFY2(ranking->item(0)->text().contains(QStringLiteral("overshoot")),
+             "Rangliste im PID-Dialog nicht englisch");
+    bool resultOk = false;
+    for (auto *l : dlg.findChildren<QLabel*>())
+        if (l->text().contains(QStringLiteral("Simulated:")))
+            resultOk = true;
+    QVERIFY2(resultOk, "Ergebnis-Label im PID-Dialog nicht englisch");
+    dlg.close();
+
+    if (!initialEnglish)
+        langAction->trigger();
+}
+
 void TestGui::singleClickUpdatesProtocol()
 {
 
@@ -859,71 +1047,6 @@ void TestGui::singleClickUpdatesProtocol()
     QTest::qWait(30);
     QCOMPARE(plot->currentJob(), model->jobAtRow(z2)->jobId);
     QVERIFY(plot->currentJob() != model->jobAtRow(z1)->jobId);
-}
-
-void TestGui::adaptiveTimeScaleTested()
-{
-
-    QVector<QPointF> pts;
-    for (int i = 0; i < 1000; ++i) pts.append({double(i), 100.0});
-    for (int i = 0; i < 50; ++i) pts.append({1000.0 + i, 100.0 + i * 2.0});
-    for (int i = 0; i < 1000; ++i) pts.append({1050.0 + i, 200.0});
-    const auto warp = PlotWidget::adaptiveTimeScale(pts, true);
-    const auto lin = PlotWidget::adaptiveTimeScale(pts, false);
-    QCOMPARE(warp.size(), pts.size());
-    QCOMPARE(lin.size(), pts.size());
-
-    QCOMPARE(lin.last(), pts.last().x());
-
-    QCOMPARE(warp.first(), pts.first().x());
-    QVERIFY(warp.last() > lin.last());
-
-    const double dxStable = (warp[999] - warp[0]) / 999.0;
-    const double dxSprung = (warp[1050] - warp[1000]) / 50.0;
-    QVERIFY(dxSprung > dxStable * 5);
-
-    QCOMPARE(PlotWidget::adaptiveTimeScale(pts, false).last(), pts.last().x());
-}
-
-void TestGui::adaptiveToggleAxis()
-{
-    PlotWidget plot;
-    plot.resize(800, 400);
-    plot.show();
-    QTest::qWait(20);
-    PrintLog p;
-    p.jobId = "JT";
-    p.nozzleTargetC = 210;
-    for (int i = 0; i < 2000; ++i) {
-        Sample m; m.timeS = i; m.nozzleActualC = (i == 1000) ? 220.0 : 100.0 + (i % 5); m.bedActualC = 60;
-        p.heatUp.append(m);
-    }
-    plot.showProtocol(p);
-    auto count = [&]() -> int {
-        for (auto *s : plot.chart()->series())
-            if (s->name() == QString::fromUtf8("Düsentemperatur"))
-                return int(static_cast<QLineSeries*>(s)->points().size());
-        return 0;
-    };
-    auto span = [&]() -> double {
-        const auto *s = static_cast<QLineSeries*>(plot.chart()->series().first());
-        const auto pts = s->points();
-        return pts.last().x() - pts.first().x();
-    };
-    auto *box = plot.findChild<QCheckBox*>();
-    QVERIFY(box);
-    QVERIFY(!box->isChecked());
-    QCOMPARE(count(), 2000);
-    const double spanStandard = span();
-    QCOMPARE(spanStandard, 1999.0 / 60.0);
-    box->setChecked(true);
-    QTest::qWait(20);
-    QCOMPARE(count(), 2000);
-    const double spanAdaptive = span();
-    QVERIFY(spanAdaptive > spanStandard);
-    box->setChecked(false);
-    QTest::qWait(20);
-    QCOMPARE(span(), spanStandard);
 }
 
 void TestGui::pidDialogRankingAndFit()
@@ -1122,3 +1245,208 @@ void TestGui::rightsSeparationEnforced()
 
 QTEST_MAIN(TestGui)
 #include "tst_gui.moc"
+
+void TestGui::printerListMaintenanceHoursColumn()
+{
+    auto *tabs = w->findChild<QTabWidget*>();
+    auto *view = tabs->widget(0)->findChild<QTableView*>();
+    QVERIFY(view);
+    auto *model = static_cast<PrinterModel*>(view->model());
+    QCOMPARE(model->columnCount(), int(PrinterModel::ColCount));
+    QCOMPARE(model->headerData(PrinterModel::ColHoursSinceMaintenance, Qt::Horizontal, Qt::DisplayRole).toString(),
+             QString::fromUtf8("h seit letzter Wartung"));
+    // Spalte nach Betriebsstunden einsortiert und numerisch sortierbar
+    model->sort(PrinterModel::ColHoursSinceMaintenance, Qt::AscendingOrder);
+    bool ok = true;
+    double prev = -1;
+    for (int i = 0; i < model->rowCount(); ++i) {
+        const QString s = model->data(model->index(i, PrinterModel::ColHoursSinceMaintenance), Qt::DisplayRole).toString();
+        if (s == QLatin1String("-")) continue;   // nie gewartet
+        const double v = s.toDouble(&ok);
+        QVERIFY(ok);
+        QVERIFY(v >= prev);
+        prev = v;
+    }
+}
+
+void TestGui::listsHaveNoRowHeaderColumn()
+{
+    // alle Tabellen: keine schmale Zeilennummern-Spalte links, kein Eckknopf oben links
+    for (auto *view : w->findChildren<QTableView*>())
+        QVERIFY(!view->verticalHeader()->isVisible());
+    // Liste transparent (Surface malt das Panel), Handle-Enden aus den Ecken
+    // herausgehoben, alte Eckradius-Workarounds an der Scrollbar entfernt
+    const QString sheet = qApp->styleSheet();
+    QVERIFY(sheet.contains(QStringLiteral("QTableView { background: transparent; border: none; }")));
+    QVERIFY(sheet.contains(QStringLiteral(
+        "QScrollBar:vertical { background: transparent; width: 10px; margin: %1px 1px %1px 0; }").arg(uiCornerRadius() + 2)));
+    QVERIFY(!sheet.contains(QStringLiteral("QScrollBar:vertical { border-top-right-radius")));
+    QVERIFY(!sheet.contains(QStringLiteral("QAbstractScrollArea::corner { border-bottom-right-radius")));
+}
+
+void TestGui::ganttShowsAllRows()
+{
+    // Gantt muss die komplette Hoehe aller Druckerreihen + Achsenlabels freigeben
+    GanttWidget g;
+    QList<Planning::Assignment> asg;
+    QStringList printers;
+    const QDateTime base(QDate(2026, 1, 5), QTime(8, 0));
+    for (int i = 0; i < 30; ++i) {
+        const QString id = QStringLiteral("D%1").arg(i, 3, 10, QLatin1Char('0'));
+        printers << id;
+        asg.append({QStringLiteral("J%1").arg(i), id, base.addSecs(i * 3600), base.addSecs((i + 1) * 3600)});
+    }
+    g.setSchedule(asg, printers);
+    QVERIFY(g.minimumHeight() >= 28 + 30 * 30 + 26);   // alle 30 Reihen + X-Achsen-Labels sichtbar
+    QVERIFY(g.minimumWidth() >= 560);
+    g.resize(900, g.minimumHeight());
+    g.show();
+    QTest::qWait(20);
+    QVERIFY(true);
+}
+
+
+
+
+
+void TestGui::listBorderOverScrollbarBothModes()
+{
+    // Der Rahmen wird vom RingOverlay ALS OBERSTES Kind ueber Liste und Scrollbar
+    // gemalt: alle vier Rundungen zeigen den Ring, egal wo der Scrollbar-Handle
+    // steht - die Scrollbar liegt damit unter der gerundeten Ecke.
+    auto *tabs = w->findChild<QTabWidget*>();
+    auto *view = tabs->widget(0)->findChild<QTableView*>();
+    QVERIFY(view);
+    QVERIFY(dynamic_cast<ListView*>(view) != nullptr);
+    auto *panel = qobject_cast<RoundedPanel*>(view->parentWidget());
+    QVERIFY(panel);
+    for (auto *v : w->findChildren<QTableView*>()) {
+        QVERIFY(qobject_cast<RoundedPanel*>(v->parentWidget()) != nullptr);
+        QVERIFY(v->frameShape() == QFrame::NoFrame);
+    }
+    static_cast<PrinterModel*>(view->model())->resetFilter();   // alle 80 Drucker sichtbar
+    view->clearSelection();   // Selektionsfarbe darf die Ring-Messpunkte nicht verfaelschen
+
+    QAction *theme = nullptr;
+    for (auto *m : w->menuBar()->actions())
+        for (auto *a : m->menu()->actions())
+            if (a->text().contains(QString::fromUtf8("Darkmode")) || a->text().contains("dark"))
+                theme = a;
+    QVERIFY(theme);
+    const bool initialDark = theme->isChecked();
+
+    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    tabs->setCurrentIndex(0);   // Panel muss sichtbar sein: grab() rendert nur sichtbare Widgets
+    w->resize(1200, 800);
+    w->show();
+    QApplication::setActiveWindow(w);
+    view->setFocus(Qt::OtherFocusReason);
+    QTest::qWait(80);
+    QVERIFY(view->hasFocus());
+
+    // Ring-Messpunkte: je Ecke drei Winkel auf der Bogenmitte plus Kantenmitten
+    const int r = uiCornerRadius();
+    const int wd = panel->width(), h = panel->height();
+    QList<QPoint> ringPoints;
+    const auto addCorner = [&](int cx, int cy, int sx, int sy) {
+        for (const int deg : {20, 45, 70}) {
+            const double rad = qDegreesToRadians(double(deg));
+            ringPoints.append(QPoint(cx + sx * int(qRound((r - 1) * qCos(rad))),
+                                     cy + sy * int(qRound((r - 1) * qSin(rad)))));
+        }
+    };
+    addCorner(r, r, -1, -1);          // oben links
+    addCorner(wd - r, r, 1, -1);        // oben rechts (Scrollbar-Seite)
+    addCorner(r, h - r, -1, 1);       // unten links
+    addCorner(wd - r, h - r, 1, 1);   // unten rechts (Scrollbar-Seite)
+    ringPoints.append(QPoint(wd / 2, 0));
+    ringPoints.append(QPoint(wd / 2, h - 1));
+    ringPoints.append(QPoint(0, h / 2));
+    ringPoints.append(QPoint(wd - 1, h / 2));
+
+    auto dist = [](const QColor &a, const QColor &b) {
+        return qAbs(a.red() - b.red()) + qAbs(a.green() - b.green()) + qAbs(a.blue() - b.blue());
+    };
+    auto isAccent = [](const QColor &c) { return c.blue() - qMax(c.red(), c.green()) > 40; };
+    // Akzent in der 3x3-Umgebung eines Messpunkts (Antialiasing-tolerant)
+    auto accentNear = [&](const QImage &img, const QPoint &origin, const QPoint &pt) {
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = origin.x() + pt.x() + dx, y = origin.y() + pt.y() + dy;
+                if (x < 0 || y < 0 || x >= img.width() || y >= img.height()) continue;
+                if (isAccent(img.pixelColor(x, y))) return true;
+            }
+        return false;
+    };
+
+    for (const bool dark : {false, true}) {
+        if (theme->isChecked() != dark) theme->trigger();
+        QTest::qWait(80);
+        QApplication::setActiveWindow(w);
+        view->setFocus(Qt::OtherFocusReason);
+        QTest::qWait(20);
+        QVERIFY(view->hasFocus());
+
+        const QColor surface = dark ? QColor(22, 27, 34) : QColor(255, 255, 255);
+        const QColor handleCol = dark ? QColor(48, 54, 61) : QColor(208, 215, 222);
+
+        QVERIFY(view->verticalScrollBar()->maximum() > 0);
+        for (const int scrollPos : {0, view->verticalScrollBar()->maximum()}) {
+            view->verticalScrollBar()->setValue(scrollPos);
+            QTest::qWait(40);
+            const QImage img = w->grab().toImage();
+            QCOMPARE(img.width(), w->width());   // Offscreen: 1 px pro Logik-Pixel
+            const QPoint origin = panel->mapTo(w, QPoint(0, 0));
+            // 1) Ring an allen Ecken und Kanten akzentblau, auch bei Handle ganz oben/unten
+            for (const QPoint &pt : ringPoints) {
+                QVERIFY2(accentNear(img, origin, pt),
+                         qPrintable(QStringLiteral("Ring unterbrochen bei Panel %1,%2 (scroll=%3, dark=%4)")
+                                        .arg(pt.x()).arg(pt.y()).arg(scrollPos).arg(dark)));
+            }
+            // 2) Handle-Enden-Inset: ueber der Handle-Oberkante (im QSS-Margin-Band)
+            //    bleibt die Surface - der Griff erreicht die Eckzone nicht
+            const auto *bar = view->verticalScrollBar();
+            const int inset = r + 2;   // wie QScrollBar-Margin im Stylesheet
+            const int grooveX = bar->mapTo(w, QPoint(bar->width() / 2, 0)).x();
+            const QPoint clearTop = bar->mapTo(w, QPoint(bar->width() / 2, inset / 2));
+            const QColor aboveHandle = img.pixelColor(clearTop);
+            QVERIFY2(dist(aboveHandle, surface) < 60 && !isAccent(aboveHandle),
+                     qPrintable(QStringLiteral("Handle ragt in die Eckzone: %1 statt Surface %2 (dark=%3)")
+                                    .arg(aboveHandle.name()).arg(surface.name()).arg(dark)));
+            // 3) Handle selbst sichtbar (Test ist nicht leer): Handle-Farbe im Griff-Band
+            const QPoint handlePos = scrollPos == 0
+                ? bar->mapTo(w, QPoint(bar->width() / 2, inset + 5))
+                : bar->mapTo(w, QPoint(bar->width() / 2, bar->height() - inset - 5));
+            const QColor handlePx = img.pixelColor(handlePos);
+            QVERIFY2(dist(handlePx, handleCol) < 70,
+                     qPrintable(QStringLiteral("Handle-Pixel %1 erwartet %2 (scroll=%3, dark=%4)")
+                                    .arg(handlePx.name()).arg(handleCol.name()).arg(scrollPos).arg(dark)));
+            // 4) Ecke ausserhalb des Bogens zeigt Surface (kein Handle, kein Rest)
+            const QColor notch = img.pixelColor(origin.x(), origin.y());
+            QVERIFY2(dist(notch, surface) < 60 && !isAccent(notch),
+                     qPrintable(QStringLiteral("Eckpixel %1 statt Surface %2 (dark=%3)")
+                                    .arg(notch.name()).arg(surface.name()).arg(dark)));
+        }
+        // 5) ohne Fokus: kein Akzent am Ring
+        auto *search = tabs->widget(0)->findChild<QLineEdit*>();
+        QVERIFY(search);
+        search->setFocus(Qt::OtherFocusReason);
+        QTest::qWait(40);
+        QVERIFY(!view->hasFocus());
+        {
+            const QImage img = w->grab().toImage();
+            const QPoint origin = panel->mapTo(w, QPoint(0, 0));
+            for (const QPoint &pt : ringPoints) {
+                QVERIFY2(!accentNear(img, origin, pt),
+                         qPrintable(QStringLiteral("Akzent ohne Fokus bei Panel %1,%2 (dark=%3)")
+                                        .arg(pt.x()).arg(pt.y()).arg(dark)));
+            }
+        }
+        view->setFocus(Qt::OtherFocusReason);
+        QTest::qWait(20);
+    }
+
+    if (theme->isChecked() != initialDark) theme->trigger();
+    view->verticalScrollBar()->setValue(0);
+    view->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+}

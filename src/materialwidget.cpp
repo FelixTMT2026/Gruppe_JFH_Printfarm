@@ -2,11 +2,10 @@
 
 #include "materialwidget.h"
 #include "achseutil.h"
+#include "tablemodels.h"
+#include <QValueAxis>
 #include <QVBoxLayout>
-#include <QHBoxLayout>
 #include <QSplitter>
-#include <QTableView>
-#include <QHeaderView>
 #include <QGroupBox>
 #include <QLabel>
 #include <QMap>
@@ -20,7 +19,6 @@
 #include <QChartView>
 #include <QLineSeries>
 #include <QDateTimeAxis>
-#include <QValueAxis>
 #include <QPen>
 
 MaterialWidget::MaterialWidget(DataStore *store, QWidget *parent)
@@ -28,18 +26,17 @@ MaterialWidget::MaterialWidget(DataStore *store, QWidget *parent)
 {
     auto *layout = new QVBoxLayout(this);
 
-    auto *matBox = new QGroupBox(tr("Materialien"), this);
+    auto *matBox = new QGroupBox(QString(), this); matBox->setObjectName("matBox");
     auto *ml = new QVBoxLayout(matBox);
-    auto *matView = new QTableView(matBox);
-    matView->setAlternatingRowColors(true);
+    auto *matPanel = new RoundedPanel(matBox);
+    auto *matView = matPanel->createView();
     auto *matModel = new MaterialModel(store, matBox);
     connect(store, &DataStore::dataLoaded, matModel, &MaterialModel::refresh);
     matView->setModel(matModel);
     matView->setSortingEnabled(true);
-    matView->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    ml->addWidget(matView);
+    ml->addWidget(matPanel);
 
-    auto *statBox = new QGroupBox(tr("Verbrauchsstatistik"), this);
+    auto *statBox = new QGroupBox(QString(), this); statBox->setObjectName("statBox");
     auto *sl = new QVBoxLayout(statBox);
     m_stats = new QLabel(statBox);
     m_stats->setWordWrap(true);
@@ -47,29 +44,28 @@ MaterialWidget::MaterialWidget(DataStore *store, QWidget *parent)
     sl->addWidget(m_stats);
 
     m_series = new QLineSeries();
-    m_series->setName(tr("Filament [kg]"));
+    
     m_series->setPointsVisible(true);
     QPen pen = m_series->pen();
     pen.setWidth(2);
     m_series->setPen(pen);
     auto *chart = new QChart();
     chart->addSeries(m_series);
-    chart->setTitle(tr("Verbrauch im 6-Stunden-Takt (erfolgreiche Drucke)"));
+    chart->setObjectName("chart");
     chart->legend()->setVisible(true);
     chart->setAnimationOptions(QChart::NoAnimation);
     m_axisX = new QDateTimeAxis();
-    m_axisX->setTitleText(tr("Tag"));
+    
     m_axisX->setFormat(QStringLiteral("d"));
     QFont axisFont = m_axisX->labelsFont();
     axisFont.setPointSize(8);
     m_axisX->setLabelsFont(axisFont);
     chart->addAxis(m_axisX, Qt::AlignBottom);
-    auto *axisY = new QValueAxis();
-    axisY->setTitleText(tr("Filament [kg]"));
-    axisY->setLabelFormat(QStringLiteral("%.1f"));
-    chart->addAxis(axisY, Qt::AlignLeft);
+    m_axisY = new QValueAxis();
+    m_axisY->setLabelFormat(QStringLiteral("%.1f"));
+    chart->addAxis(m_axisY, Qt::AlignLeft);
     m_series->attachAxis(m_axisX);
-    m_series->attachAxis(axisY);
+    m_series->attachAxis(m_axisY);
     m_chart = new QChartView(chart, statBox);
     m_chart->setRenderHint(QPainter::Antialiasing);
     m_chart->setMinimumHeight(260);
@@ -89,6 +85,26 @@ MaterialWidget::MaterialWidget(DataStore *store, QWidget *parent)
 
     connect(store, &DataStore::dataLoaded, this, &MaterialWidget::updateStatistics);
     updateStatistics();
+    retranslateUi();
+}
+
+void MaterialWidget::retranslateUi()
+{
+    if (auto *b = findChild<QGroupBox*>(QStringLiteral("matBox")))
+        b->setTitle(tr("Materialien"));
+    if (auto *b = findChild<QGroupBox*>(QStringLiteral("statBox")))
+        b->setTitle(tr("Verbrauchsstatistik"));
+    if (m_series)
+        m_series->setName(tr("Filament [kg]"));
+    if (m_chart)
+        m_chart->chart()->setTitle(tr("Verbrauch im 6-Stunden-Takt (erfolgreiche Drucke)"));
+    if (m_axisX)
+        m_axisX->setTitleText(tr("Tag"));
+    if (m_axisY)
+        m_axisY->setTitleText(tr("Filament [kg]"));
+    updateStatistics();   // Statistik-Texte neu uebersetzen
+    if (auto *mm = findChild<MaterialModel*>())
+        mm->retranslate();
 }
 
 void MaterialWidget::updateStatistics()
@@ -163,8 +179,8 @@ void MaterialWidget::updateStatistics()
     }
     adjustAxisLabels();
 
-    if (auto *axisY = qobject_cast<QValueAxis*>(m_chart->chart()->axes(Qt::Vertical).first()))
-        axisY->setRange(0.0, qMax(1.0, maxKg * 1.15));
+    if (m_axisY)
+        m_axisY->setRange(0.0, qMax(1.0, maxKg * 1.15));
 }
 
 void MaterialWidget::adjustAxisLabels()
@@ -174,6 +190,6 @@ void MaterialWidget::adjustAxisLabels()
     if (m_anzahlTage > 0)
 
         m_axisX->setTickCount(qBound(2, int(pa.width() / 24.0), m_anzahlTage));
-    if (auto *ay = qobject_cast<QValueAxis*>(m_chart->chart()->axes(Qt::Vertical).first()))
-        adjustValueAxis(ay, pa.height());
+    if (m_axisY)
+        adjustValueAxis(m_axisY, pa.height());
 }

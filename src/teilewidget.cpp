@@ -13,7 +13,6 @@
 #include <QLineEdit>
 #include <QComboBox>
 #include <QTableView>
-#include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QGroupBox>
@@ -22,7 +21,7 @@
 #include <QDialogButtonBox>
 
 PartsWidget::PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *parent)
-    : QWidget(parent), m_store(store), m_loader(loader), m_currentJob(QString())
+    : QWidget(parent), m_store(store), m_loader(loader)
 {
     auto *layout = new QVBoxLayout(this);
 
@@ -32,10 +31,9 @@ PartsWidget::PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *pare
     m_search->setClearButtonEnabled(true);
     m_resultFilter = new QComboBox(this);
     m_resultFilter->addItem(tr("Alle Ergebnisse"), QString());
-    m_resultFilter->addItem(QStringLiteral("erfolgreich"), QStringLiteral("erfolgreich"));
-    m_resultFilter->addItem(QStringLiteral("abgebrochen"), QStringLiteral("abgebrochen"));
-    m_resultFilter->addItem(QStringLiteral("fehlgeschlagen"), QStringLiteral("fehlgeschlagen"));
-    m_resultFilter->addItem(QStringLiteral("ausstehend"), QStringLiteral("ausstehend"));
+    for (const auto &r : {QStringLiteral("erfolgreich"), QStringLiteral("abgebrochen"),
+                          QStringLiteral("fehlgeschlagen"), QStringLiteral("ausstehend")})
+        m_resultFilter->addItem(resultDisplay(r), r);   // Anzeige uebersetzt, itemData = Rohwert
     m_planBtn = new QPushButton(tr("Belegungsplan (Gantt)"), this);
     m_planBtn->setToolTip(tr("Geplante Aufträge greedy auf geeignete Drucker verteilen (nur Admin)"));
 
@@ -48,12 +46,12 @@ PartsWidget::PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *pare
     filter->addWidget(m_planBtn);
     layout->addLayout(filter);
 
-    auto *detailBox = new QGroupBox(tr("Protokoll / Verlauf / Auswertung"), this);
-    auto *dl = new QVBoxLayout(detailBox);
-    m_info = new QLabel(detailBox);
+    m_detailBox = new QGroupBox(QString(), this);
+    auto *dl = new QVBoxLayout(m_detailBox);
+    m_info = new QLabel(m_detailBox);
     m_info->setWordWrap(true);
-    m_plot = new PlotWidget(detailBox);
-    m_costLabel = new QLabel(detailBox);
+    m_plot = new PlotWidget(m_detailBox);
+    m_costLabel = new QLabel(m_detailBox);
     m_costLabel->setWordWrap(true);
     dl->addWidget(m_info);
     dl->addWidget(m_plot, 1);
@@ -62,20 +60,18 @@ PartsWidget::PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *pare
     m_model = new JobModel(store, this);
     connect(store, &DataStore::dataLoaded, m_model, &JobModel::refresh);
     connect(store, &DataStore::dataLoaded, this, &PartsWidget::initialAuswahl);
-    m_view = new QTableView(this);
-    m_view->setAlternatingRowColors(true);
+    auto *m_panel = new RoundedPanel(this);
+    m_view = m_panel->createView();
     m_view->setModel(m_model);
-    m_view->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view->setSortingEnabled(true);
 
     auto *splitter = new QSplitter(Qt::Vertical, this);
-    splitter->addWidget(detailBox);
-    splitter->addWidget(m_view);
+    splitter->addWidget(m_detailBox);
+    splitter->addWidget(m_panel);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
     splitter->setChildrenCollapsible(false);
     layout->addWidget(splitter);
-    m_view->setSortingEnabled(true);
 
     connect(m_search, &QLineEdit::textChanged, this, [this]() {
         m_model->setFilter(m_search->text(), m_resultFilter->currentData().toString());
@@ -96,8 +92,6 @@ PartsWidget::PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *pare
         emit statusMessage(tr("Protokoll %1 im Hintergrund geladen (Cache).").arg(id));
 
         if (id == m_currentJob) {
-            auto *tabs = findChild<QTabWidget*>();
-            Q_UNUSED(tabs);
             for (const auto &a : m_store->auftraege())
                 if (a.jobId == id) { showJob(a); break; }
         }
@@ -115,6 +109,27 @@ PartsWidget::PartsWidget(DataStore *store, ProtocolLoader *loader, QWidget *pare
 
     if (!store->auftraege().isEmpty())
         initialAuswahl();
+    retranslateUi();
+}
+
+void PartsWidget::retranslateUi()
+{
+    m_search->setPlaceholderText(tr("Suche nach Auftrag, Drucker, Bauteil..."));
+    m_resultFilter->setItemText(0, tr("Alle Ergebnisse"));
+    // Filter-Eintrage neu uebersetzen (sonst blieben sie in der alten Sprache)
+    for (int i = 1; i < m_resultFilter->count(); ++i)
+        m_resultFilter->setItemText(i, resultDisplay(m_resultFilter->itemData(i).toString()));
+    m_planBtn->setText(tr("Belegungsplan (Gantt)"));
+    m_planBtn->setToolTip(tr("Geplante Aufträge greedy auf geeignete Drucker verteilen (nur Admin)"));
+    m_planBtn->setVisible(Auth::role() == Auth::Admin);
+    m_resetBtn->setText(tr("Filter zurücksetzen"));
+    m_resetBtn->setToolTip(tr("Suche und Ergebnis-Filter auf „Alle“ zurücksetzen"));
+    m_detailBox->setTitle(tr("Protokoll / Verlauf / Auswertung"));
+    m_model->retranslate();
+    // Plot neu rendern, damit Serien-/Achsnamen die neue Sprache uebernehmen
+    if (!m_currentJob.isEmpty())
+        for (const auto &a : m_store->auftraege())
+            if (a.jobId == m_currentJob) { showJob(a); break; }
 }
 
 void PartsWidget::showJob(const Job &a)
@@ -217,14 +232,31 @@ void PartsWidget::showSchedule()
 
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Belegungsplan (Gantt) - geplante Aufträge"));
-    dlg.resize(900, 500);
+    dlg.resize(1100, 640);
+    dlg.setMinimumSize(700, 400);
     auto *dl = new QVBoxLayout(&dlg);
-    auto *gantt = new GanttWidget(&dlg);
+    // Zusammenfassung oben, damit die Eckdaten nie abgeschnitten sind
+    QDateTime from, to;
+    for (const auto &z : assignments) {
+        if (!from.isValid() || z.from < from) from = z.from;
+        if (!to.isValid() || z.to > to) to = z.to;
+    }
+    auto *summary = new QLabel(&dlg);
+    summary->setWordWrap(true);
+    summary->setText(tr("%1 geplante Aufträge auf %2 Drucker verteilt, Zeitraum %3 bis %4")
+                         .arg(assignments.size()).arg(printerIds.size())
+                         .arg(from.toString(QStringLiteral("dd.MM.yyyy hh:mm")),
+                              to.toString(QStringLiteral("dd.MM.yyyy hh:mm"))));
+    dl->addWidget(summary);
+    // in ScrollArea, damit bei vielen Druckern nichts abgeschnitten wird
+    auto *scroll = new QScrollArea(&dlg);
+    scroll->setWidgetResizable(true);
+    auto *gantt = new GanttWidget(scroll);
     gantt->setSchedule(assignments, printerIds);
-    dl->addWidget(gantt);
+    scroll->setWidget(gantt);
+    dl->addWidget(scroll, 1);
     auto *btns = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
     connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     dl->addWidget(btns);
     dlg.exec();
 }

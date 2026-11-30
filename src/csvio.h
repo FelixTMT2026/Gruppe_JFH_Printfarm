@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QList>
 #include <QFile>
+#include <QCoreApplication>
 
 struct CsvError {
     int line = 0;
@@ -12,6 +13,7 @@ struct CsvError {
 };
 
 class CsvIo {
+    Q_DECLARE_TR_FUNCTIONS(CsvIo)
 public:
 
     static QList<QStringList> readCsv(const QString &path, bool *ok = nullptr,

@@ -106,18 +106,18 @@ PrintLog ProtocolLoader::parseProtocolJson(const QString &path, const QString &j
     p.jobId = jobId;
     QFile f(path);
     if (QFileInfo(path).size() > kMaxLogBytes) {
-        p.error = QStringLiteral("Protokolldatei zu gross (> %1 MB), Laden abgelehnt: %2")
+        p.error = tr("Protokolldatei zu gross (> %1 MB), Laden abgelehnt: %2")
                        .arg(kMaxLogBytes / (1024 * 1024)).arg(path);
         return p;
     }
     if (!f.open(QIODevice::ReadOnly)) {
-        p.error = QStringLiteral("Protokolldatei nicht lesbar: %1").arg(path);
+        p.error = tr("Protokolldatei nicht lesbar: %1").arg(path);
         return p;
     }
     QJsonParseError perr;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &perr);
     if (perr.error != QJsonParseError::NoError || !doc.isObject()) {
-        p.error = QStringLiteral("Ungültiges JSON (%1): %2").arg(perr.errorString(), path);
+        p.error = tr("Ungültiges JSON (%1): %2").arg(perr.errorString(), path);
         return p;
     }
     const QJsonObject root = doc.object();
@@ -133,7 +133,7 @@ PrintLog ProtocolLoader::parseProtocolJson(const QString &path, const QString &j
     }
     p.valid = !p.heatUp.isEmpty();
     if (!p.valid)
-        p.error = QStringLiteral("Protokoll enthält keine Aufheizphase: %1").arg(path);
+        p.error = tr("Protokoll enthält keine Aufheizphase: %1").arg(path);
     return p;
 }
 
@@ -148,14 +148,14 @@ PrintLog ProtocolLoader::load(const QString &jobId)
     if (rel.isEmpty()) {
         PrintLog p;
         p.jobId = jobId;
-        p.error = QStringLiteral("Kein Protokoll im Master-Index für diesen Auftrag");
+        p.error = tr("Kein Protokoll im Master-Index für diesen Auftrag");
         return p;
     }
     const QString pfad = safeProtocolPath(m_dataFolder, rel);
     if (pfad.isEmpty()) {
         PrintLog p;
         p.jobId = jobId;
-        p.error = QStringLiteral("Pfad aus dem Master-Index liegt ausserhalb des Datenordners - abgelehnt");
+        p.error = tr("Pfad aus dem Master-Index liegt ausserhalb des Datenordners - abgelehnt");
         return p;
     }
     PrintLog p = parseProtocolJson(pfad, jobId);
@@ -188,14 +188,14 @@ void ProtocolLoader::loadAsync(const QString &jobId)
         if (rel.isEmpty()) {
             PrintLog p;
             p.jobId = jobId;
-            p.error = QStringLiteral("Kein Protokoll im Master-Index für diesen Auftrag");
+            p.error = tr("Kein Protokoll im Master-Index für diesen Auftrag");
             return p;
         }
         const QString pfad = safeProtocolPath(dataFolder, rel);
         if (pfad.isEmpty()) {
             PrintLog p;
             p.jobId = jobId;
-            p.error = QStringLiteral("Pfad aus dem Master-Index liegt ausserhalb des Datenordners - abgelehnt");
+            p.error = tr("Pfad aus dem Master-Index liegt ausserhalb des Datenordners - abgelehnt");
             return p;
         }
         return parseProtocolJson(pfad, jobId);
